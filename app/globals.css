@@ -148,3 +148,5 @@ body{background:var(--page);overflow-x:clip}
 .deliver .qrbox,.deliver .qr{display:block}.deliver .qr{margin:10px auto;max-width:230px}.deliver input.ref{letter-spacing:0;font-size:15px;font-weight:500;margin-top:10px}.deliver .seg button{flex:1;text-align:center}.deliver input::placeholder{letter-spacing:0;font-weight:500;font-size:15px}
 .feetop>*,.split>*{min-width:0}td{font-variant-numeric:tabular-nums}@media(max-width:600px){.req{flex-wrap:wrap}.req .grow{flex-basis:100%}.tablewrap:has(.paybox) table{min-width:640px}td b{white-space:nowrap}}
 .split .bill{max-width:none}
+
+@media(max-width:480px){.welcome header .logo .name,.partner header .logo .name{height:21px}}
