@@ -31,6 +31,10 @@ it **must follow the same business model as the first site**. For a different mo
 RelyTask is an agency. NextCorner is a shopping platform for many shops. That looks like a different model, so:
 
 1. **Best route: a separate account for NextCorner**, made from the same login, with the business described as it really is.
+   Razorpay's own guide allows several accounts on one mobile number and email: Dashboard, **Create A New Account**, then business checks again.
+   The guide does not say whether two accounts may share one PAN and GST (ask).
+   GST allows extra trade names on one number, so add NextCorner to RelyTask Solutions' GST registration.
+   A later private limited company has its own PAN, so it needs its own GST and its own Razorpay account.
 2. Ask Razorpay support first, with the message below, so the new account is set up correctly the first time.
 3. Don't add NextCorner as an extra website on the agency account unless support says yes in writing. A wrong description can get payments held.
 
@@ -113,6 +117,8 @@ Plan for a few days to two weeks. A third-party guide lists about ₹5,900 once 
 
 ## Sources
 
+- https://razorpay.com/docs/payments/set-up (several accounts)
+- https://www.taxscan.in/gst-portal-facilitates-addition-of-additional-trade-name-under-same-gstin/180405 (third party)
 - https://razorpay.com/docs/payments/business-types-kyc-documents/
 - https://razorpay.com/docs/payments/dashboard/account-settings/business-website-details/
 - https://razorpay.com/docs/payments/route/
