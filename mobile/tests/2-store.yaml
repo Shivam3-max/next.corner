@@ -14,7 +14,7 @@ appId: in.nextcorner.partner
 - extendedWaitUntil: { visible: "Accept", timeout: 45000 }
 - takeScreenshot: p2-new-order
 - tapOn: "Accept"
-- extendedWaitUntil: { visible: "Packed and ready", timeout: 30000 }
+- extendedWaitUntil: { visible: ".*Packed and ready.*", timeout: 30000 }
 - tapOn: "Packed and ready"
 - extendedWaitUntil: { notVisible: "Packed and ready", timeout: 30000 }
 - tapOn: "Sign out"

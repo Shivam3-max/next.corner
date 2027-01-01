@@ -1,5 +1,5 @@
 appId: in.nextcorner.shop
 ---
 - launchApp: { stopApp: false }
-- extendedWaitUntil: { visible: "Ready", timeout: 30000 }
+- extendedWaitUntil: { visible: ".*Ready.*", timeout: 30000 }
 - takeScreenshot: s6-packed

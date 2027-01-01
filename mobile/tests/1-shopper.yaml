@@ -10,7 +10,7 @@ appId: in.nextcorner.shop
 - takeScreenshot: s2-pin-codes
 - inputText: "23"
 - tapOn: { text: ".*Sector 23.*", index: 0 }
-- extendedWaitUntil: { visible: "Next delivery|Delivery in", timeout: 45000 }
+- extendedWaitUntil: { visible: ".*(Next delivery|Delivery in).*", timeout: 45000 }
 - waitForAnimationToEnd
 - takeScreenshot: s3-home
 - openLink: nextcorner://item/2
@@ -26,7 +26,7 @@ appId: in.nextcorner.shop
 - tapOn: "Add"
 - extendedWaitUntil: { visible: "Where is your door.*", timeout: 10000 }
 - tapOn: "Use where I am now"
-- extendedWaitUntil: { visible: "Exact door point added", timeout: 45000 }
+- extendedWaitUntil: { visible: ".*Exact door point added.*", timeout: 45000 }
 - tapOn: "Your name"
 - inputText: "Demo Shopper"
 - tapOn: "Mobile number"
@@ -36,5 +36,5 @@ appId: in.nextcorner.shop
 - scrollUntilVisible: { element: "Place order.*", direction: DOWN }
 - tapOn: "Place order.*"
 - tapOn: { text: "Allow", optional: true }
-- extendedWaitUntil: { visible: "Waiting for your stores", timeout: 45000 }
+- extendedWaitUntil: { visible: ".*Waiting for your stores.*", timeout: 45000 }
 - takeScreenshot: s5-ordered

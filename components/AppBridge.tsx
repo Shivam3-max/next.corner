@@ -12,8 +12,16 @@ export default function AppBridge() {
   }), [router]);
   useEffect(() => {
     const k = appKind(); if (!k) return;
-    const bar = () => { const e = document.querySelector("header.top") ?? document.body, c = getComputedStyle(e).backgroundColor; tell("page", { path, base: getComputedStyle(document.body).backgroundColor, colour: /rgba\(0, 0, 0, 0\)/.test(c) ? getComputedStyle(document.body).backgroundColor : c, dark: document.documentElement.dataset.theme === "dark" }); };
-    const t = setTimeout(bar, 450), o = new MutationObserver(() => setTimeout(bar, 400)); o.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    // Choosing a Corner, an aisle or dark mode changes the header's colour without changing the address, so watch the page itself.
+    let last = "", t: ReturnType<typeof setTimeout> | undefined;
+    const bar = () => {
+      t = undefined;
+      const base = getComputedStyle(document.body).backgroundColor, top = getComputedStyle(document.querySelector("header.top") ?? document.body).backgroundColor;
+      const now = { path, base, colour: /rgba\(0, 0, 0, 0\)/.test(top) ? base : top, dark: document.documentElement.dataset.theme === "dark" }, key = JSON.stringify(now);
+      if (key !== last) { last = key; tell("page", now); }
+    };
+    const soon = () => { t ??= setTimeout(bar, 450); }, o = new MutationObserver(soon);
+    soon(); o.observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["data-theme", "style", "class"] });
     // Ask for alerts when they start to matter: after an order, or once staff are at their desk. Never on first open.
     if (k === "partner" ? /^\/(store|runner)/.test(path) : /^\/orders\/./.test(path)) tell("alerts");
     return () => { clearTimeout(t); o.disconnect(); };

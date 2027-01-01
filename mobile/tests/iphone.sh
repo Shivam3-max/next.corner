@@ -18,4 +18,4 @@ xcrun simctl location "$ID" set 30.7420,76.7675
 for v in shopper partner; do xcrun simctl install "$ID" "$(ls -d "$RUNNER_TEMP/$v"/Build/Products/Release-iphonesimulator/*.app)"; done
 xcrun simctl privacy "$ID" grant location in.nextcorner.shop; xcrun simctl privacy "$ID" grant location in.nextcorner.partner
 cd shots
-for f in 1-shopper 2-store 3-shopper 4-runner 5-shopper; do maestro --device "$ID" test ../mobile/tests/$f.yaml || { xcrun simctl io "$ID" screenshot "failed-$f.png"; exit 1; }; done
+for f in 1-shopper 2-store 3-shopper 4-runner 5-shopper; do maestro --device "$ID" test ../mobile/tests/$f.yaml || { xcrun simctl io "$ID" screenshot "failed-$f.png"; maestro --device "$ID" hierarchy > "failed-$f.txt" 2>&1 || true; exit 1; }; done

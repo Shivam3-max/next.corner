@@ -53,8 +53,15 @@ jobs:
         with: { node-version: 24 }
       - name: Demo copy of the site
         run: npm ci && npm run build
-      - run: cd mobile && npm ci
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/*/Build/Products/Release-iphonesimulator/*.app
+          key: "sim-${{ hashFiles('mobile/src/**', 'mobile/assets/**', 'mobile/*.ts', 'mobile/*.json', '.github/workflows/apps.yml') }}"
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: cd mobile && npm ci
       - name: Build both apps for the simulator
+        if: steps.built.outputs.cache-hit != 'true'
         env: { EXPO_PUBLIC_SITE: "http://localhost:3950" }
         run: |
           xcodebuild -version
