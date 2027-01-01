@@ -25,9 +25,28 @@ Until the second one is approved, customers pay cash or scan your UPI code, as n
 
 ### Which route to take
 
-- **RelyTask already has a Razorpay account:** in Account & Settings > Business website detail, add NextCorner as an extra website.
-  Razorpay offers this only to accounts in its e-commerce category. It asks for the policy links, a sample invoice and a reason of at least 50 words, and checks it by hand.
-- **No account yet:** create one for RelyTask Solutions with NextCorner as the website. Choose the business type with care. It cannot be changed later.
+RelyTask Solutions already has an approved Razorpay account for its own website. Before adding another website, Razorpay's dashboard says
+it **must follow the same business model as the first site**. For a different model it asks for a separate account, which can use the same login.
+
+RelyTask is an agency. NextCorner is a shopping platform for many shops. That looks like a different model, so:
+
+1. **Best route: a separate account for NextCorner**, made from the same login, with the business described as it really is.
+2. Ask Razorpay support first, with the message below, so the new account is set up correctly the first time.
+3. Don't add NextCorner as an extra website on the agency account unless support says yes in writing. A wrong description can get payments held.
+
+The dashboard gives 24 to 48 hours for checking an added website. A new account does its own business check.
+
+### Message to send Razorpay support
+
+> We are RelyTask Solutions and already have an approved account for our agency website. We are launching NextCorner, a neighbourhood
+> shopping platform run by the same business, with the same PAN and GST. About fifteen independent shops list products. Each shop pays us a
+> fixed monthly platform fee of ₹1,999. Later we would also like customers to pay us once for an order that may include items from several shops, and we would pay
+> each shop its share daily.
+>
+> 1. Should NextCorner be a separate account, or can it be added to our existing one?
+> 2. Can we start by collecting only the monthly platform fee?
+> 3. For customer orders, can we collect on a normal account and pay shops ourselves, or must we use Route? We are new and below the Route turnover limit.
+> 4. What name will payers see on their statement?
 
 ### Papers to keep ready
 
@@ -49,18 +68,12 @@ Replace the domain with yours.
 - Cancellations and refunds: `https://YOUR-DOMAIN/help/refunds`
 - Contact: `https://YOUR-DOMAIN/help/contact`
 
-### Text to paste: reason for adding NextCorner
+### Text to paste: what the business does
 
 > NextCorner is a neighbourhood shopping platform owned and run by RelyTask Solutions. About fifteen independent local shops in one
 > area list their products on it, and one shared delivery person brings orders to customers nearby. Each shop pays RelyTask Solutions
 > a fixed monthly platform fee of ₹1,999. We need the payment gateway on this website to collect that monthly fee online and give each
 > shop a receipt. We will ask for separate approval before collecting customer order payments on behalf of the shops.
-
-### Ask Razorpay in writing
-
-1. Our legal name is RelyTask Solutions and the brand is NextCorner. Is that accepted, and what will payers see on their statement?
-2. Customers would pay us once for items from several shops, and we would pay the shops daily. Can we do this on a normal account, or must we use Route?
-3. Route lists a minimum turnover: above ₹40 lakh domestic in FY25 or FY26. Is there any option for a new marketplace?
 
 ### After approval (developer)
 
