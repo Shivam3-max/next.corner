@@ -71,9 +71,10 @@ export const voidHandover = (id: number) => { if (!run("UPDATE handovers SET voi
 export type Fee = { id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number; ends: number; created_at: number; voided_at: number | null };
 export const receiptNo = (id: number) => "NCR-" + String(id).padStart(4, "0");
 export const feesOf = (storeId: number) => all<Fee>("SELECT * FROM store_fees WHERE store_id=? ORDER BY id DESC LIMIT 12", storeId);
-export type FeeState = { state: "never" | "ok" | "soon" | "over"; ends: number | null };
+export type FeeState = { state: "never" | "ok" | "soon" | "over" | "closed"; ends: number | null };
+export const closesAt = (ends: number) => ends + RULES.feeGraceDays * 864e5;
 export function feeState(ends: number | null, now = Date.now()): FeeState {
-  return { ends, state: !ends ? "never" : ends <= now ? "over" : ends - now < 5 * 864e5 ? "soon" : "ok" };
+  return { ends, state: !ends ? "never" : closesAt(ends) <= now ? "closed" : ends <= now ? "over" : ends - now < 5 * 864e5 ? "soon" : "ok" };
 }
 export const paidUntil = (storeId: number) => get<{ e: number | null }>("SELECT max(ends) e FROM store_fees WHERE store_id=? AND voided_at IS NULL", storeId)!.e;
 export function recordFee(storeId: number, method: string, ref: string, now = Date.now()) {
@@ -82,8 +83,9 @@ export function recordFee(storeId: number, method: string, ref: string, now = Da
   return tx(() => {
     if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");
     if (method === "online" && get("SELECT 1 x FROM store_fees WHERE ref=? AND method='online' AND voided_at IS NULL", ref.trim())) fail("That reference number is already on another receipt.");
-    // Paying early adds a month to the end. Paying late starts from today.
-    const starts = Math.max(dayStart(now), paidUntil(storeId) ?? 0);
+    // Paying early, or within the five days the shop stays open, carries on from the old end date.
+    // Once the shop has closed, the new month starts today.
+    const end = paidUntil(storeId), starts = end && closesAt(end) > now ? end : dayStart(now);
     return Number(run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,?,?,?,?,?,?)", storeId, RULES.storeFee, method, ref.trim().slice(0, 60), starts, addMonths(starts, RULES.storeFeeMonths), now).lastInsertRowid);
   });
 }

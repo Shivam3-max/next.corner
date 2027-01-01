@@ -6,8 +6,11 @@ import type { Order, Part, Item, Product } from "./types";
 export class UserError extends Error {}
 const fail = (m: string): never => { throw new UserError(m); };
 
+/** 1 when shop "s" can't take new orders: it paused itself, or its fee ran out more than five days ago.
+    Worked out on every read, so a shop reopens the moment its payment is recorded. */
+export const CLOSED = `(s.paused=1 OR COALESCE((SELECT max(ends) FROM store_fees WHERE store_id=s.id AND voided_at IS NULL)<=unixepoch()*1000-${RULES.feeGraceDays * 864e5},0))`;
 export const PRODUCT_SQL = `SELECT p.id,p.store_id,p.cat,p.sub,p.name,p.unit,p.mrp,p.price,p.art,p.color,p.photo,p.in_stock,p.master_id,
-  s.name store_name,s.slug store_slug,s.paused FROM products p JOIN stores s ON s.id=p.store_id`;
+  s.name store_name,s.slug store_slug,${CLOSED} paused FROM products p JOIN stores s ON s.id=p.store_id`;
 
 export function priceBag(cornerId: number, bag: Record<string, number>) {
   const ids = Object.keys(bag).map(Number).filter(Number.isInteger).slice(0, 80);
@@ -37,6 +40,7 @@ export function placeOrder(o: NewOrder): string {
     const q = priceBag(o.cornerId, o.bag);
     if (!q.lines.length) fail("Your Bag is empty.");
     const gone = q.lines.find((l) => !l.available);
+    if (gone?.paused) fail(`${gone.store_name} just closed. Remove its items to continue.`);
     if (gone) fail(`${gone.name} just went out of stock. Remove it to continue.`);
     if (q.subtotal < RULES.minBag) fail(`The minimum Bag is ₹${RULES.minBag}.`);
     if (q.total !== o.expected) fail("A price changed. Please check the new total and order again.");

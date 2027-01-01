@@ -18,7 +18,7 @@ Nothing here sends money by itself. You make each transfer, then record it.
 
 ## Prices
 
-- Shop: **₹1,999 flat every month**, nothing per order.
+- Shop: **₹1,999 flat every month**, nothing per order. Five days after the fee ends, the shop closes to new orders until it pays.
 - Shops are paid **every day**, the full price of their delivered items.
 - Shopper: item prices plus **₹20 delivery on every order**. Minimum Bag ₹99.
 
@@ -80,9 +80,8 @@ npm start
 
 ## Decisions only you can make
 
-1. What happens when a fee is overdue? Today it only shows as overdue. Nothing closes by itself.
-2. Who answers when a shop does not accept an order in time?
-3. Prescription medicines stay out until a lawyer clears them.
+1. Who answers when a shop does not accept an order in time?
+2. Prescription medicines stay out until a lawyer clears them.
 
 ## Sources
 - FSSAI on e-commerce food businesses: https://fssai.gov.in/upload/advisories/2024/12/674efa161d756Adobe%20Scan%203%20Dec%202024.pdf

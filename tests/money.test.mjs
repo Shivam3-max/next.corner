@@ -76,6 +76,22 @@ test("shop fees run month to month", () => {
   assert.equal(M.feeState(ist("2027-02-28"), ist("2027-02-25")).state, "soon"); assert.equal(M.feeState(ist("2027-02-28"), ist("2027-03-01")).state, "over");
   assert.equal(M.addMonths(ist("2026-12-15"), 1), ist("2027-01-15"));
 });
+test("a shop closes five days after its fee ends and reopens when it pays", async () => {
+  const D = await import("../lib/data.ts"), day = 864e5, now = Date.now(), bag = { [pid("Test Rice")]: 1 };
+  const closed = () => [D.storesIn(1).find((s) => s.id === G).paused, O.priceBag(1, bag).lines[0].available, D.onSale(1).some((p) => p.store_id === G)];
+  const ended = (ago) => { run("DELETE FROM store_fees WHERE store_id=?", G); run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,1999,'cash','',?,?,?)", G, now - ago - 30 * day, now - ago, now - ago - 30 * day); };
+  assert.deepEqual(closed(), [0, true, true]); // never paid: not closed by this rule
+  ended(5 * day - 6e4); assert.deepEqual(closed(), [0, true, true]); assert.equal(M.feeState(M.paidUntil(G)).state, "over");
+  const old = M.paidUntil(G), early = M.recordFee(G, "cash", ""); assert.equal(get("SELECT starts s FROM store_fees WHERE id=?", early).s, old);
+  const o = out(); // an order taken before the shop closes
+  ended(5 * day + 6e4); assert.deepEqual(closed(), [1, false, false]); assert.equal(M.feeState(M.paidUntil(G)).state, "closed");
+  assert.throws(() => O.placeOrder({ customer: "me", cornerId: 1, bag, expected: 170, name: "Test", phone: "9876543210", address: "House 1, Test Street", note: "", pay: "cash" }), /just closed/);
+  const was = due(G).sales; O.deliver(o.id, 1, o.otp, "cash"); assert.equal(due(G).sales, was + 150); // still delivered and still owed
+  assert.equal(D.storesIn(1).find((s) => s.id === T).paused, 0);
+  const id = M.recordFee(G, "cash", ""); assert.deepEqual(closed(), [0, true, true]); assert.equal(get("SELECT starts s FROM store_fees WHERE id=?", id).s, M.dayStart());
+  run("UPDATE stores SET paused=1 WHERE id=?", G); assert.deepEqual(closed(), [1, false, false]); // paying never opens a shop that paused itself
+  run("UPDATE stores SET paused=0 WHERE id=?", G);
+});
 test("the scanner carries the exact amount and order number", () => {
   assert.equal(S.upiLink(S.settings(), 10, "x"), null);
   for (const bad of ["abc", "a@b c", "x@y&am=1", "@bank"]) assert.equal(S.upiOk(bad), false);

@@ -6,6 +6,8 @@ export const RULES = {
   /** The flat price a shop pays for its Spot, and how many months one payment covers. */
   storeFee: 1999,
   storeFeeMonths: 1,
+  /** Days after the fee ends before a shop closes to new orders. */
+  feeGraceDays: 5,
   runnerMonthlyCost: 35000,
   openHour: 8,
   closeHour: 22,
