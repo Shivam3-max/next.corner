@@ -1,0 +1,53 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { checkout, confirmCode, quote, requestCode } from "@/lib/actions";
+import { RULES, rupees } from "@/lib/config";
+import { useBag } from "./Bag";
+import Pic from "./Pic";
+import Icon from "./Icons";
+type Q = Awaited<ReturnType<typeof quote>>;
+type Saved = { name: string; phone: string; address: string } | null;
+export default function CheckoutForm({ corner, city, slot, last, otp }: { corner: string; city: string; slot: { live: boolean; label: string }; last: Saved; otp: boolean }) {
+  const { bag, ready, set, clear, count } = useBag(), router = useRouter();
+  const [q, setQ] = useState<Q | null>(null), [f, setF] = useState({ name: last?.name ?? "", phone: last?.phone ?? "", address: last?.address ?? "", note: "", pay: "upi" });
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false), [placed, setPlaced] = useState(false), [codeSent, setSent] = useState(false), [code, setCode] = useState(""), [confirmed, setConfirmed] = useState(!otp);
+  const ids = JSON.stringify(Object.fromEntries(Object.entries(bag).map(([k, v]) => [k, v.qty])));
+  useEffect(() => { if (!ready) return; let live = true; quote(JSON.parse(ids)).then((x) => live && setQ(x), () => live && setErr("We couldn't load prices. Check your connection.")); return () => { live = false; }; }, [ids, ready]);
+  const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  if (placed) return <div className="empty tall"><b>Order placed</b><p>Opening your order…</p></div>;
+  if (ready && !count) return <div className="empty tall"><Icon n="bag" s={48} /><b>Your Bag is empty</b><p>Add a few things first.</p><Link className="btn" href="/">Start shopping</Link></div>;
+  const gone = q?.lines.filter((l) => !l.available) ?? [];
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); if (!q || busy) return; setErr(""); setBusy(true);
+    try {
+      if (!confirmed) {
+        const r = codeSent ? await confirmCode(f.phone, code) : await requestCode(f.phone);
+        if (!r.ok) { setErr(r.error); setBusy(false); return; }
+        if (!codeSent) { setSent(true); setBusy(false); return; }
+        setConfirmed(true);
+      }
+      const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total });
+      if (r.ok) { setPlaced(true); clear(); router.push("/orders/" + r.code); return; }
+      setErr(r.error); setQ(await quote(JSON.parse(ids)));
+    } catch { setErr("Something went wrong. Your order was not confirmed. Check Orders before trying again."); }
+    setBusy(false);
+  }
+  return (
+    <form className="checkout" onSubmit={submit}>
+      <div><h1 className="h1">Checkout</h1>
+        <section className="card"><h2>Where should we bring it?</h2><p className="mute">{corner}, {city}</p>
+          <label>House number and street<textarea required rows={2} value={f.address} onChange={up("address")} autoComplete="street-address" placeholder="House 1234, second floor, near the park" /></label>
+          <div className="two"><label>Your name<input required value={f.name} onChange={up("name")} autoComplete="name" /></label><label>Mobile number<input required inputMode="tel" value={f.phone} onChange={(e) => { up("phone")(e); setSent(false); setConfirmed(!otp); }} autoComplete="tel-national" /></label></div>
+          {codeSent && !confirmed && <label>6-digit code sent to your phone<input required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>}
+          <label>Note for the Runner (optional)<input value={f.note} onChange={up("note")} maxLength={200} placeholder="Ring the bell twice" /></label></section>
+        <section className="card"><h2>How will you pay?</h2><div className="pays">{[["upi", "UPI at the door", "Scan the Runner's code"], ["cash", "Cash at the door", "Keep change ready if you can"]].map(([v, t, d]) => <label key={v} className={f.pay === v ? "on" : ""}><input type="radio" name="pay" value={v} checked={f.pay === v} onChange={up("pay")} /><span><b>{t}</b><small>{d}</small></span></label>)}</div></section></div>
+      <aside className="card"><h2>Your Bag</h2><p className="mute">{slot.live ? "Arrives in " : "Arrives "}{slot.label}</p>
+        {!q ? <p className="mute">Checking prices…</p> : <>{q.lines.map((l) => <div className={"bagline" + (l.available ? "" : " gone")} key={l.id}><span className="thumb"><Pic p={l} /></span><span className="grow"><b>{l.name}</b><small>{l.available ? `${l.qty} × ${rupees(l.price)} · ${l.store_name}` : "Sold out"}</small></span>{l.available ? <b>{rupees(l.price * l.qty)}</b> : <button type="button" className="btn ghost sm" onClick={() => set(bag[l.id].p, 0)}>Remove</button>}</div>)}
+          <dl><div><dt>Items</dt><dd>{rupees(q.subtotal)}</dd></div><div><dt>Delivery</dt><dd>{q.fee ? rupees(q.fee) : "Free"}</dd></div><div className="sum"><dt>To pay</dt><dd>{rupees(q.total)}</dd></div></dl></>}
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn wide" disabled={busy || !q || gone.length > 0 || q.subtotal < RULES.minBag}>{busy ? "Please wait…" : gone.length ? "Remove sold-out items" : q && q.subtotal < RULES.minBag ? `Minimum Bag is ${rupees(RULES.minBag)}` : !confirmed && !codeSent ? "Confirm my number" : `Place order${q ? " · " + rupees(q.total) : ""}`}</button></aside>
+    </form>
+  );
+}

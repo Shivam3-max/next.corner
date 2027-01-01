@@ -1,0 +1,31 @@
+# NextCorner
+Quick delivery for neighbourhood shops. Next.js 16 with SQLite built into Node (22.13 or newer).
+
+    npm install
+    npm run dev        # http://localhost:3950
+    npm test           # order, money and access rules
+    npm run build && npm start
+
+| Side | Address | Demo username |
+|---|---|---|
+| Shoppers | `/` (try "Sector 23" or 160023) | none |
+| Store | `/store` | any store address, such as `green-cart` or `morning-dairy` |
+| Runner | `/runner` | `runner-23` |
+| Admin | `/admin` | `admin` |
+
+Demo passcodes are in `.env.example`. In production you must set your own before the first start.
+
+- Business rules (fees, hours, limits): `lib/config.ts`
+- Outside services: `lib/services.ts`. MSG91, WhatsApp and Google Maps calls are written but untested against real accounts.
+- Order rules: `lib/orders.ts`
+- Demo shops and categories: `lib/catalog.ts`
+- Ready-made catalogue (609 products with photos): `lib/master.json`, photos in `public/pics`. Admins see it at `/admin/catalogue`; a shop ticks what it sells under Products, "Choose products".
+- Home page banners, aisle tabs and brand blocks: `lib/home.ts`
+- Packed-product photos come from the brands' own stores. Get each brand's permission before the public launch. Vegetable and fruit photos are free to use with credit, shown at `/credits` (`lib/credits.json`); keep that page live.
+- Light and dark colours: the two lists at the top of `app/globals.css`
+- Joining a shop: `/admin/growth`, press the shop name, then use the Excel sheet and photo buttons. Shops can do the same under Products.
+- Pitch sheet and joining form: `/pitch` (prices follow `lib/config.ts`). A ready PDF is in `onboarding/`.
+- Uploaded photos are in `data/photos`. Back them up together with the database.
+- To start fresh, stop the server and delete the files in `data/`.
+- The database is one file, so run a single server with a persistent disk and back that file up.
+- The shops are made up. Products are real, but prices are estimates: each shop must set its own.

@@ -1,0 +1,157 @@
+import { randomInt } from "node:crypto";
+import { all, get, run, tx } from "./db";
+import { RULES, deliverySlot, feeFor } from "./config";
+import type { Order, Part, Item, Product } from "./types";
+
+export class UserError extends Error {}
+const fail = (m: string): never => { throw new UserError(m); };
+
+export const PRODUCT_SQL = `SELECT p.id,p.store_id,p.cat,p.sub,p.name,p.unit,p.mrp,p.price,p.art,p.color,p.photo,p.in_stock,p.master_id,
+  s.name store_name,s.slug store_slug,s.paused FROM products p JOIN stores s ON s.id=p.store_id`;
+
+export function priceBag(cornerId: number, bag: Record<string, number>) {
+  const ids = Object.keys(bag).map(Number).filter(Number.isInteger).slice(0, 80);
+  if (!ids.length) return { lines: [], subtotal: 0, fee: 0, total: 0 };
+  const rows = all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id IN (${ids.map(() => "?").join(",")})`, cornerId, ...ids);
+  const lines = rows.map((p) => {
+    const n = Number(bag[p.id]);
+    const qty = Number.isInteger(n) ? Math.min(RULES.maxQty, Math.max(0, n)) : 0;
+    return { ...p, qty, available: !!p.in_stock && !p.paused };
+  }).filter((l) => l.qty > 0);
+  const subtotal = lines.filter((l) => l.available).reduce((t, l) => t + l.price * l.qty, 0);
+  const fee = subtotal ? feeFor(subtotal) : 0;
+  return { lines, subtotal, fee, total: subtotal + fee };
+}
+
+export type NewOrder = { customer: string; cornerId: number; bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string };
+
+export function placeOrder(o: NewOrder): string {
+  const name = o.name.trim(), phone = o.phone.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""), address = o.address.trim();
+  if (name.length < 2 || name.length > 60) fail("Please enter your name.");
+  if (!/^[6-9]\d{9}$/.test(phone)) fail("Please enter a valid 10-digit mobile number.");
+  if (address.length < 8 || address.length > 300) fail("Please enter your full address.");
+  if (o.pay !== "cash" && o.pay !== "upi") fail("Please choose how you will pay.");
+  return tx(() => {
+    const corner = get<{ status: string }>("SELECT status FROM corners WHERE id=?", o.cornerId);
+    if (corner?.status !== "live") fail("This Corner is not open for orders yet.");
+    const q = priceBag(o.cornerId, o.bag);
+    if (!q.lines.length) fail("Your Bag is empty.");
+    const gone = q.lines.find((l) => !l.available);
+    if (gone) fail(`${gone.name} just went out of stock. Remove it to continue.`);
+    if (q.subtotal < RULES.minBag) fail(`The minimum Bag is ₹${RULES.minBag}.`);
+    if (q.total !== o.expected) fail("A price changed. Please check the new total and order again.");
+    const id = Number(run(
+      `INSERT INTO orders(customer,corner_id,name,phone,address,note,pay,subtotal,fee,total,status,otp,slot,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'placed',?,?,?)`,
+      o.customer, o.cornerId, name, phone, address, o.note.trim().slice(0, 200), o.pay, q.subtotal, q.fee, q.total,
+      String(randomInt(1000, 10000)), deliverySlot().label, Date.now()).lastInsertRowid);
+    const code = "NC" + (1000 + id);
+    run("UPDATE orders SET code=? WHERE id=?", code, id);
+    for (const sid of new Set(q.lines.map((l) => l.store_id))) {
+      const mine = q.lines.filter((l) => l.store_id === sid);
+      const pid = Number(run("INSERT INTO order_stores(order_id,store_id,status,subtotal) VALUES(?,?,'new',?)", id, sid, mine.reduce((t, l) => t + l.price * l.qty, 0)).lastInsertRowid);
+      for (const l of mine) run("INSERT INTO order_items(order_store_id,product_id,name,unit,art,color,price,qty) VALUES(?,?,?,?,?,?,?,?)", pid, l.id, l.name, l.unit, l.art, l.color, l.price, l.qty);
+    }
+    return code;
+  });
+}
+
+/** Re-derives totals and overall status from the store parts. Call inside a transaction. */
+function settle(orderId: number) {
+  run(`UPDATE order_stores SET subtotal=(SELECT COALESCE(sum(price*qty),0) FROM order_items WHERE order_store_id=order_stores.id AND ok=1) WHERE order_id=?`, orderId);
+  const parts = all<{ status: string; subtotal: number }>("SELECT status,subtotal FROM order_stores WHERE order_id=?", orderId);
+  const live = parts.filter((p) => p.status !== "rejected");
+  const o = get<Order>("SELECT * FROM orders WHERE id=?", orderId)!;
+  if (!live.length) {
+    run("UPDATE orders SET status='cancelled',subtotal=0,fee=0,total=0 WHERE id=?", orderId);
+    return;
+  }
+  const subtotal = live.reduce((t, p) => t + p.subtotal, 0);
+  // The fee is fixed at checkout: a store running out of stock never makes delivery cost more.
+  const status = live.every((p) => p.status === "picked") ? "on_the_way" : live.some((p) => p.status !== "new") ? "packing" : "placed";
+  run("UPDATE orders SET subtotal=?,total=?,status=? WHERE id=?", subtotal, subtotal + o.fee, status, orderId);
+}
+
+const openPart = (partId: number, storeId: number) => {
+  const p = get<{ id: number; order_id: number; status: string; ostatus: string }>(
+    "SELECT x.id,x.order_id,x.status,o.status ostatus FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE x.id=? AND x.store_id=?", partId, storeId);
+  if (!p) return fail("Order not found.");
+  if (p.ostatus === "cancelled" || p.ostatus === "delivered") return fail("This order is already closed.");
+  return p;
+};
+
+export function storeStep(partId: number, storeId: number, to: "accepted" | "ready" | "rejected") {
+  tx(() => {
+    const p = openPart(partId, storeId);
+    const allowed = to === "accepted" ? p.status === "new" : to === "ready" ? p.status === "accepted" : p.status === "new" || p.status === "accepted";
+    if (!allowed) fail("This order has already moved on. Refresh to see it.");
+    run("UPDATE order_stores SET status=? WHERE id=?", to, partId);
+    settle(p.order_id);
+  });
+}
+
+export function itemUnavailable(itemId: number, storeId: number) {
+  tx(() => {
+    const it = get<{ order_store_id: number; product_id: number }>("SELECT i.order_store_id,i.product_id FROM order_items i JOIN order_stores x ON x.id=i.order_store_id WHERE i.id=? AND x.store_id=? AND i.ok=1", itemId, storeId);
+    if (!it) return fail("Item not found.");
+    const p = openPart(it.order_store_id, storeId);
+    if (p.status !== "new" && p.status !== "accepted") fail("This order is already packed.");
+    run("UPDATE order_items SET ok=0 WHERE id=?", itemId);
+    run("UPDATE products SET in_stock=0 WHERE id=? AND store_id=?", it.product_id, storeId);
+    const left = get<{ n: number }>("SELECT count(*) n FROM order_items WHERE order_store_id=? AND ok=1", it.order_store_id)!.n;
+    if (!left) run("UPDATE order_stores SET status='rejected' WHERE id=?", it.order_store_id);
+    settle(p.order_id);
+  });
+}
+
+export function pickUp(partId: number, runnerId: number) {
+  tx(() => {
+    const p = get<{ order_id: number; status: string; runner_id: number | null }>(
+      `SELECT x.order_id,x.status,o.runner_id FROM order_stores x JOIN orders o ON o.id=x.order_id JOIN runners r ON r.corner_id=o.corner_id WHERE x.id=? AND r.id=? AND o.status NOT IN('cancelled','delivered')`, partId, runnerId);
+    if (!p) return fail("Pickup not found.");
+    if (p.runner_id && p.runner_id !== runnerId) fail("Another Runner has this order.");
+    if (p.status !== "ready") fail("The store has not finished packing this yet.");
+    run("UPDATE order_stores SET status='picked' WHERE id=?", partId);
+    run("UPDATE orders SET runner_id=? WHERE id=?", runnerId, p.order_id);
+    settle(p.order_id);
+  });
+}
+
+export function deliver(orderId: number, runnerId: number, otp: string) {
+  // The wrong-code counter must survive, so failure is reported after the transaction commits.
+  const error = tx(() => {
+    const o = get<Order>("SELECT * FROM orders WHERE id=? AND runner_id=?", orderId, runnerId);
+    if (!o || o.status !== "on_the_way") return "This order is not out for delivery.";
+    if (o.otp_tries >= 5) return "Too many wrong codes. Ask the Corner Manager to help.";
+    if (o.otp !== otp.trim()) {
+      run("UPDATE orders SET otp_tries=otp_tries+1 WHERE id=?", orderId);
+      return "That code does not match. Ask the customer to read it again.";
+    }
+    run("UPDATE orders SET status='delivered',delivered_at=? WHERE id=?", Date.now(), orderId);
+    return "";
+  });
+  if (error) fail(error);
+}
+
+export function cancelByCustomer(code: string, customer: string) {
+  tx(() => {
+    const o = get<Order>("SELECT * FROM orders WHERE code=? AND customer=?", code, customer);
+    if (!o) return fail("Order not found.");
+    if (o.status !== "placed") fail("A store has already started packing, so this can't be cancelled here.");
+    run("UPDATE order_stores SET status='rejected' WHERE order_id=?", o.id);
+    settle(o.id);
+  });
+}
+
+export function cancelByAdmin(orderId: number) {
+  tx(() => {
+    const o = get<Order>("SELECT * FROM orders WHERE id=?", orderId);
+    if (!o || o.status === "delivered" || o.status === "cancelled") return fail("This order is already closed.");
+    run("UPDATE order_stores SET status='rejected' WHERE order_id=?", orderId);
+    settle(orderId);
+  });
+}
+
+export function partsOf(orderId: number, storeId?: number): Part[] {
+  const parts = all<Part>(`SELECT x.*,s.name store_name,s.color store_color FROM order_stores x JOIN stores s ON s.id=x.store_id WHERE x.order_id=? ${storeId ? "AND x.store_id=" + Number(storeId) : ""} ORDER BY x.id`, orderId);
+  return parts.map((p) => ({ ...p, items: all<Item>("SELECT i.*,p.photo FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_store_id=? ORDER BY i.id", p.id) }));
+}

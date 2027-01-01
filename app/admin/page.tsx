@@ -1,0 +1,19 @@
+import Act from "@/components/Act";
+import Refresh from "@/components/Refresh";
+import { adminCancel, adminResetCode } from "@/lib/actions";
+import { LIVE_SLOT, RULES, rupees } from "@/lib/config";
+import { all, get } from "@/lib/db";
+import { STATUS } from "@/lib/labels";
+import { dayStart, monthStart, storeMonth } from "@/lib/money";
+import { needStaff } from "@/lib/session";
+import type { Order } from "@/lib/types";
+export default async function Page() {
+  await needStaff("admin");
+  const today = dayStart(), t = get<{ n: number; done: number; sales: number; mins: number | null }>("SELECT count(*) n,COALESCE(sum(status='delivered'),0) done,COALESCE(sum(CASE WHEN status='delivered' THEN total END),0) sales,avg(CASE WHEN status='delivered' THEN (delivered_at-created_at)/60000.0 END) mins FROM orders WHERE created_at>=?", today)!;
+  const orders = all<Order & { stores: string; waiting: number }>("SELECT o.*,(SELECT group_concat(s.name,', ') FROM order_stores x JOIN stores s ON s.id=x.store_id WHERE x.order_id=o.id) stores,(SELECT count(*) FROM order_stores x WHERE x.order_id=o.id AND x.status='new') waiting FROM orders o ORDER BY o.status IN('delivered','cancelled'),o.id DESC LIMIT 40");
+  const corners = all<{ id: number; name: string; runners: number; fees: number }>("SELECT c.id,c.name,(SELECT count(*) FROM runners WHERE corner_id=c.id) runners,(SELECT COALESCE(sum(fee),0) FROM orders WHERE corner_id=c.id AND status='delivered' AND delivered_at>=?) fees FROM corners c WHERE status='live'", monthStart());
+  return <><Refresh every={6000} /><div className="stats"><div><b>{t.n}</b>orders today</div><div><b>{t.done}</b>delivered</div><div><b>{rupees(t.sales)}</b>delivered value</div><div><b>{t.mins == null ? "–" : Math.round(t.mins) + " min"}</b>average time</div></div>
+    <section><h1 className="h1">Orders</h1><div className="tablewrap"><table><thead><tr><th>Order</th><th>Stores</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>{orders.map((o) => { const open = o.status !== "delivered" && o.status !== "cancelled", late = open && o.waiting > 0 && o.slot === LIVE_SLOT && Date.now() - o.created_at > RULES.lateAcceptMs; return <tr key={o.id}><td><b>{o.code}</b><small>{o.name}, {o.phone}</small></td><td>{o.stores}</td><td>{rupees(o.total)}</td><td><span className={"pill " + (late ? "cancelled" : o.status)}>{late ? "Store not answering" : STATUS[o.status]}</span></td><td>{open && <Act kind="ghost sm" confirm="Cancel it?" run={adminCancel.bind(null, o.id)}>Cancel</Act>}{open && o.otp_tries >= 5 && <Act kind="sm" run={adminResetCode.bind(null, o.id)}>Unlock code</Act>}</td></tr>; })}</tbody></table>{!orders.length && <p className="lane0">No orders yet.</p>}</div></section>
+    {corners.map((c) => { const m = storeMonth(c.id), n = m.reduce((a, s) => a + s.perOrder, 0), spots = m.length * RULES.storeMonthly, cost = c.runners * RULES.runnerMonthlyCost, left = spots + n + c.fees - cost; return <section key={c.id}><h1 className="h1">{c.name}, this month</h1><div className="split"><div className="card bill"><dl><div><dt>{m.length} Spots at {rupees(RULES.storeMonthly)}</dt><dd>{rupees(spots)}</dd></div><div><dt>Delivery share from stores</dt><dd>{rupees(n)}</dd></div><div><dt>Delivery fees from shoppers</dt><dd>{rupees(c.fees)}</dd></div><div><dt>Runner cost, full month estimate</dt><dd>−{rupees(cost)}</dd></div><div className="sum"><dt>{left < 0 ? "Short by" : "Left over"}</dt><dd>{rupees(Math.abs(left))}</dd></div></dl><p className="mute">Before GST, software and support.</p></div>
+      <div className="tablewrap"><table><thead><tr><th>Store</th><th>Orders</th><th>Sales</th><th>Net for store</th></tr></thead><tbody>{m.map((s) => <tr key={s.id}><td>{s.name}</td><td>{s.orders}</td><td>{rupees(s.sales)}</td><td>{s.net < 0 ? "−" : ""}{rupees(Math.abs(s.net))}</td></tr>)}</tbody></table></div></div></section>; })}</>;
+}

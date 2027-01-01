@@ -1,0 +1,108 @@
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { CATEGORIES, MASTER, STORES } from "./catalog";
+
+const FILE = process.env.DATABASE_FILE || join(process.cwd(), "data", "nextcorner.db");
+
+export function hashPass(p: string) {
+  const salt = randomBytes(16).toString("hex");
+  return salt + ":" + scryptSync(p, salt, 32).toString("hex");
+}
+export function checkPass(p: string, stored: string) {
+  const [salt, hash] = stored.split(":");
+  return timingSafeEqual(scryptSync(p, salt, 32), Buffer.from(hash, "hex"));
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS corners(id INTEGER PRIMARY KEY, slug TEXT UNIQUE, name TEXT, city TEXT, pins TEXT, aliases TEXT, lat REAL, lng REAL, radius_m INTEGER, status TEXT CHECK(status IN('live','soon')));
+CREATE TABLE IF NOT EXISTS stores(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), slug TEXT UNIQUE, name TEXT, cat TEXT, tagline TEXT, color TEXT, phone TEXT, paused INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS spots(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), cat TEXT, store_id INTEGER REFERENCES stores(id));
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), cat TEXT, sub TEXT, name TEXT, unit TEXT, mrp INTEGER, price INTEGER CHECK(price>0), art TEXT, color TEXT, words TEXT, in_stock INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS runners(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), name TEXT);
+CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT CHECK(role IN('store','runner','admin')), ref_id INTEGER, username TEXT UNIQUE, pass TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, staff_id INTEGER REFERENCES staff(id) ON DELETE CASCADE, expires INTEGER);
+CREATE TABLE IF NOT EXISTS attempts(key TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, code TEXT UNIQUE, customer TEXT, corner_id INTEGER REFERENCES corners(id), name TEXT, phone TEXT, address TEXT, note TEXT, pay TEXT CHECK(pay IN('cash','upi')), subtotal INTEGER, fee INTEGER, total INTEGER, status TEXT CHECK(status IN('placed','packing','on_the_way','delivered','cancelled')), otp TEXT, otp_tries INTEGER DEFAULT 0, slot TEXT, runner_id INTEGER REFERENCES runners(id), created_at INTEGER, delivered_at INTEGER);
+CREATE INDEX IF NOT EXISTS orders_customer ON orders(customer);
+CREATE TABLE IF NOT EXISTS order_stores(id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id), store_id INTEGER REFERENCES stores(id), status TEXT CHECK(status IN('new','accepted','ready','picked','rejected')), subtotal INTEGER);
+CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_store_id INTEGER REFERENCES order_stores(id), product_id INTEGER, name TEXT, unit TEXT, art TEXT, color TEXT, price INTEGER, qty INTEGER, ok INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS questions(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), customer TEXT, body TEXT, reply TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS swaps(id INTEGER PRIMARY KEY, order_item_id INTEGER UNIQUE REFERENCES order_items(id), store_id INTEGER, reason TEXT, status TEXT DEFAULT 'open', created_at INTEGER);
+CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY, area TEXT, phone TEXT, created_at INTEGER, UNIQUE(area, phone));
+CREATE TABLE IF NOT EXISTS phone_codes(customer TEXT PRIMARY KEY, phone TEXT, hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0, verified INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY, corner_id INTEGER, area TEXT, shop TEXT, owner TEXT, phone TEXT, cat TEXT, status TEXT DEFAULT 'new', created_at INTEGER);
+`;
+
+function passcode(name: string, demo: string) {
+  const v = process.env[name];
+  if (v) return v;
+  if (process.env.NODE_ENV === "production") throw new Error(`Set ${name} before the first start`);
+  return demo;
+}
+
+function seed(d: DatabaseSync) {
+  const pass = {
+    admin: hashPass(passcode("DEMO_ADMIN_PASSCODE", "corner-admin-23")),
+    store: hashPass(passcode("DEMO_STORE_PASSCODE", "corner-store-23")),
+    runner: hashPass(passcode("DEMO_RUNNER_PASSCODE", "corner-runner-23")),
+  };
+  const corner = d.prepare("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,?,?)");
+  // Centre points are approximate; set the exact ones when a Corner is surveyed.
+  const live = Number(corner.run("sector-23", "Sector 23 Corner", "Chandigarh", '["160023"]', "sector 23|sec 23|23", 30.7415, 76.768, 1200, "live").lastInsertRowid);
+  const soon = Number(corner.run("sector-22", "Sector 22 Corner", "Chandigarh", '["160022"]', "sector 22|sec 22|22", 30.7325, 76.7735, 900, "soon").lastInsertRowid);
+
+  const staff = d.prepare("INSERT INTO staff(role,ref_id,username,pass) VALUES(?,?,?,?)");
+  staff.run("admin", null, "admin", pass.admin);
+  const r = d.prepare("INSERT INTO runners(corner_id,name) VALUES(?,?)").run(live, "Sector 23 Runner");
+  staff.run("runner", Number(r.lastInsertRowid), "runner-23", pass.runner);
+
+  const store = d.prepare("INSERT INTO stores(corner_id,slug,name,cat,tagline,color) VALUES(?,?,?,?,?,?)");
+  const spot = d.prepare("INSERT INTO spots(corner_id,cat,store_id) VALUES(?,?,?)");
+  const prod = d.prepare("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words,master_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+  for (const s of STORES) {
+    const id = Number(store.run(live, s.slug, s.name, s.cat, s.tagline, s.color).lastInsertRowid);
+    spot.run(live, s.cat, id);
+    staff.run("store", id, s.slug, pass.store);
+    for (const m of MASTER) if (m.store === s.slug) prod.run(id, m.cat, m.sub, m.name, m.unit, m.mrp, m.price, m.pic, CATEGORIES.find((c) => c.key === m.cat)!.color, m.words, m.id);
+  }
+  for (const c of CATEGORIES) spot.run(soon, c.key, null);
+  spot.run(soon, "grocery", null);
+}
+
+/** Upgrades databases made before a column existed. */
+function addColumn(d: DatabaseSync, table: string, def: string) {
+  const has = d.prepare(`SELECT 1 x FROM pragma_table_info(?) WHERE name=?`).get(table, def.split(" ")[0]);
+  if (!has) d.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+}
+
+function open() {
+  mkdirSync(dirname(FILE), { recursive: true });
+  const d = new DatabaseSync(FILE);
+  d.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");
+  d.exec(SCHEMA);
+  addColumn(d, "products", "photo TEXT");
+  addColumn(d, "stores", "photo TEXT");
+  addColumn(d, "products", "master_id TEXT");
+  d.exec("BEGIN IMMEDIATE");
+  try {
+    if (!(d.prepare("SELECT count(*) n FROM corners").get() as { n: number }).n) seed(d);
+    d.exec("COMMIT");
+  } catch (e) { d.exec("ROLLBACK"); throw e; }
+  return d;
+}
+
+const g = globalThis as unknown as { __nc?: DatabaseSync };
+export const db = () => (g.__nc ??= open());
+
+type V = string | number | null;
+// Rows are copied into plain objects so they can cross to client components.
+export const all = <T>(sql: string, ...p: V[]) => db().prepare(sql).all(...p).map((r) => ({ ...r })) as T[];
+export const get = <T>(sql: string, ...p: V[]) => { const r = db().prepare(sql).get(...p); return r ? ({ ...r } as T) : undefined; };
+export const run = (sql: string, ...p: V[]) => db().prepare(sql).run(...p);
+export function tx<T>(fn: () => T): T {
+  db().exec("BEGIN IMMEDIATE");
+  try { const r = fn(); db().exec("COMMIT"); return r; }
+  catch (e) { db().exec("ROLLBACK"); throw e; }
+}
