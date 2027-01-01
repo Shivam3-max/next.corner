@@ -1,6 +1,6 @@
-import type { NextConfig } from "next";
-const config: NextConfig = {
-  turbopack: { root: __dirname },
+/** @type {import("next").NextConfig} */
+const config = {
+  turbopack: { root: import.meta.dirname },
   poweredByHeader: false,
   devIndicators: false,
   experimental: { serverActions: { bodySizeLimit: "9mb" } },

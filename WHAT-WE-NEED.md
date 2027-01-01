@@ -82,6 +82,7 @@ Good to know:
   Hostinger's pages don't promise this, so check it: make a Corner, redeploy, and see that the Corner is still there. Do this before the first real shop.
 - To keep the data somewhere else, set `DATA_DIR`.
 - The server makes a checked backup by itself every day and keeps 14, in `nextcorner-data/backups`. Download one every week: a backup on the same server is lost if the server is.
+- Hostinger's Linux is too old for Next.js's fast builder, so `npm run build` uses `--webpack`. Keep that flag, or the site won't build there.
 - Run one copy only. SQLite and several servers don't mix. Vercel will not keep this database.
 - Every push to `main` goes live by itself once connected.
 - Admin > Settings has a live checklist. Real shoppers come only when every "must" line is ticked.
