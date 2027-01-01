@@ -1,0 +1,95 @@
+import "./hooks.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHmac } from "node:crypto";
+import { execFileSync } from "node:child_process";
+const dir = mkdtempSync(join(tmpdir(), "nc-"));
+process.env.DATABASE_FILE = join(dir, "t.db");
+const { get, run } = await import("../lib/db.ts");
+const O = await import("../lib/orders.ts"), M = await import("../lib/money.ts"), S = await import("../lib/settings.ts"), V = await import("../lib/services.ts");
+for (const [slug, name, price] of [["fresh-basket", "Test Rice", 150], ["green-cart", "Test Tomatoes", 60]])
+  run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) SELECT id,cat,'Test',?,'1 kg',200,?,'box',color,'' FROM stores WHERE slug=?", name, price, slug);
+const pid = (n) => get("SELECT id FROM products WHERE name=?", n).id, sid = (s) => get("SELECT id FROM stores WHERE slug=?", s).id;
+const order = (id) => get("SELECT * FROM orders WHERE id=?", id);
+/** A grocery and vegetable order, collected and out for delivery. */
+function out(pay = "cash") {
+  const bag = { [pid("Test Rice")]: 1, [pid("Test Tomatoes")]: 2 };
+  const code = O.placeOrder({ customer: "me", cornerId: 1, bag, expected: O.priceBag(1, bag).total, name: "Test", phone: "9876543210", address: "House 1, Test Street", note: "", pay });
+  const o = get("SELECT * FROM orders WHERE code=?", code);
+  for (const p of O.partsOf(o.id)) { O.storeStep(p.id, p.store_id, "accepted"); O.storeStep(p.id, p.store_id, "ready"); O.pickUp(p.id, 1); }
+  return order(o.id);
+}
+const G = sid("fresh-basket"), T = sid("green-cart"), due = (id) => M.payoutsDue(id)[0];
+
+test("one cash payment splits into what each shop is owed", () => {
+  const o = out(); assert.equal(o.total, 270); assert.equal(due(G), undefined);
+  O.deliver(o.id, 1, o.otp, "cash");
+  assert.deepEqual([due(G).sales, due(G).share, due(G).amount], [150, 20, 130]);
+  assert.deepEqual([due(T).sales, due(T).amount], [120, 100]);
+  assert.equal(M.cashWith(1)[0].held, 270);
+});
+test("a shop is paid once, for the right amount, and it can be undone", () => {
+  assert.throws(() => M.payStore(G, 999, "cash", ""), /amount changed/);
+  assert.throws(() => M.payStore(G, 130, "upi", ""), /reference/);
+  assert.throws(() => M.payStore(G, 130, "card", "12345"), /how you paid/);
+  const id = M.payStore(G, 130, "upi", "412345678901");
+  assert.equal(due(G), undefined); assert.throws(() => M.payStore(G, 130, "cash", ""), /Nothing is owed/);
+  assert.equal(due(T).amount, 100);
+  const o = out(); O.deliver(o.id, 1, o.otp, "cash"); assert.equal(due(G).amount, 130);
+  M.voidPayout(id); assert.equal(due(G).amount, 260); assert.throws(() => M.voidPayout(id), /not found/);
+});
+test("Runner cash goes down only by what was handed in", () => {
+  assert.equal(M.cashWith(1)[0].held, 540);
+  assert.throws(() => M.takeCash(1, 541), /can't take more/); assert.throws(() => M.takeCash(1, 0), /whole rupees/);
+  M.takeCash(1, 500); assert.equal(M.cashWith(1)[0].held, 40);
+  M.voidHandover(get("SELECT max(id) id FROM handovers").id); assert.equal(M.cashWith(1)[0].held, 540);
+});
+test("UPI at the door is not cash, and waits to be checked", () => {
+  const o = out("cash"); O.deliver(o.id, 1, o.otp, "upi", "1234");
+  assert.equal(M.cashWith(1)[0].held, 540); assert.deepEqual(M.upiToCheck().map((x) => x.id), [o.id]);
+});
+test("an online payment counts once and the Runner collects nothing", () => {
+  const o = out("upi"); run("UPDATE orders SET rzp_order='order_A' WHERE id=?", o.id);
+  assert.equal(M.markOnline("order_A", "pay_1", 100), false); assert.equal(order(o.id).paid_at, null);
+  assert.equal(M.markOnline("order_A", "pay_1", 27000), true); assert.equal(M.markOnline("order_A", "pay_1", 27000), true);
+  assert.equal(order(o.id).refund_due, 0); O.deliver(o.id, 1, o.otp); assert.equal(order(o.id).paid_how, "razorpay");
+  assert.equal(M.cashWith(1)[0].held, 540); assert.equal(M.markOnline("nope", "p", 1), false);
+});
+test("money paid twice or on a cancelled order is marked for refund", () => {
+  const a = out("upi"); run("UPDATE orders SET rzp_order='order_B' WHERE id=?", a.id); O.deliver(a.id, 1, a.otp, "cash");
+  M.markOnline("order_B", "pay_2", 27000); assert.equal(order(a.id).refund_due, 270); assert.equal(order(a.id).paid_how, "cash");
+  const b = out("upi"); run("UPDATE orders SET rzp_order='order_C' WHERE id=?", b.id); M.markOnline("order_C", "pay_3", 27000);
+  O.cancelByAdmin(b.id); assert.equal(order(b.id).refund_due, 270); assert.equal(M.refundsDue().length, 2);
+  const before = due(G).orders; assert.equal(before, 5);
+});
+test("shop fees run month to month", () => {
+  const ist = (s) => Date.parse(s + "T00:00:00+05:30"), now = Date.parse("2027-01-31T15:00:00+05:30");
+  assert.equal(M.feeState(null).state, "never");
+  const a = M.recordFee(T, "cash", "", now), f = get("SELECT * FROM store_fees WHERE id=?", a);
+  assert.equal(f.amount, 1999); assert.equal(f.starts, ist("2027-01-31")); assert.equal(f.ends, ist("2027-02-28"));
+  const b = M.recordFee(T, "online", "UTR12345", now); assert.equal(get("SELECT * FROM store_fees WHERE id=?", b).starts, ist("2027-02-28"));
+  assert.throws(() => M.recordFee(G, "online", "UTR12345", now), /already on another/); assert.throws(() => M.recordFee(G, "online", "", now), /reference/);
+  assert.throws(() => M.voidFee(a), /newer receipt/); M.voidFee(b); assert.equal(M.paidUntil(T), ist("2027-02-28"));
+  assert.equal(M.feeState(ist("2027-02-28"), ist("2027-02-25")).state, "soon"); assert.equal(M.feeState(ist("2027-02-28"), ist("2027-03-01")).state, "over");
+  assert.equal(M.addMonths(ist("2026-12-15"), 1), ist("2027-01-15"));
+});
+test("the scanner carries the exact amount and order number", () => {
+  assert.equal(S.upiLink(S.settings(), 10, "x"), null);
+  for (const bad of ["abc", "a@b c", "x@y&am=1", "@bank"]) assert.equal(S.upiOk(bad), false);
+  S.saveSettings({ upi: "shop.test@okbank", payee: "Test & Co" });
+  assert.equal(S.upiLink(S.settings(), 270, "NC1001"), "upi://pay?pa=shop.test%40okbank&pn=Test%20%26%20Co&am=270.00&cu=INR&tn=NC1001");
+});
+test("Razorpay messages need the right signature", () => {
+  const sig = createHmac("sha256", "s").update("body").digest("hex");
+  assert.equal(V.webhookOk("body", sig, "s"), true); assert.equal(V.webhookOk("body2", sig, "s"), false); assert.equal(V.webhookOk("body", "", "s"), false); assert.equal(V.razorpayOn(), false);
+});
+test("a live server starts with the admin login and no made-up shops, and backups open", () => {
+  const env = { ...process.env, DATABASE_FILE: join(dir, "live.db"), NODE_ENV: "production", DEMO_ADMIN_PASSCODE: "only-for-this-test", BACKUP_DIR: join(dir, "b") }, root = new URL("..", import.meta.url).pathname;
+  const js = `import "./tests/hooks.mjs"; const {get}=await import("./lib/db.ts"); console.log(JSON.stringify(get("SELECT (SELECT count(*) FROM staff) f,(SELECT count(*) FROM stores) s,(SELECT count(*) FROM corners) c")))`;
+  const opt = { cwd: decodeURIComponent(root), env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
+  for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse(execFileSync("node", ["--input-type=module", "-e", js], opt)), { f: 1, s: 0, c: 0 });
+  assert.match(execFileSync("node", ["scripts/backup.mjs"], opt), /Backed up/);
+});

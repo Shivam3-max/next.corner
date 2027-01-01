@@ -133,3 +133,18 @@ body{background:var(--page);overflow-x:clip}
 @media(max-width:380px){.pays{grid-template-columns:1fr}}
 .stage{overflow-x:clip}
 @media(max-width:760px){.stage{padding-top:10px}.stage .scene{height:122px;margin:4px 0 0}.stage .scene i:nth-child(n+5){display:none}.stage .scene i:nth-child(4){height:88%;z-index:1}}
+/* ---------- money, fees, logins ---------- */
+.qr{width:100%;max-width:210px;margin:10px auto;background:#fff;border-radius:14px;border:1px solid var(--line);padding:6px}.qr svg{display:block;width:100%;height:auto}
+.qrbox{text-align:center}.qrbox small{display:block;color:var(--mute)}.qrbox>b{display:block;font-size:20px}.phoneonly{display:none}@media(pointer:coarse){.phoneonly{display:flex}}
+.paybox{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.paybox select,.paybox input{width:auto;min-width:0;flex:0 1 150px;height:40px;min-height:40px;padding:0 10px;font-size:14px;margin:0}.paybox .err{flex-basis:100%}
+.feetop{display:grid;grid-template-columns:1fr 260px;gap:22px;align-items:start;margin-bottom:22px}.feetop aside{position:sticky;top:130px}.off{opacity:.5}.rowbtns{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.setform label{display:block;margin-bottom:12px}.setform .good{margin-top:12px}.ready>i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--mute)}.ready.yes{color:var(--good)}.ready small{display:block;color:var(--mute)}
+.cashbig{text-align:center}.cashbig b{display:block;font-size:42px;letter-spacing:-.03em}.deliver .tick{display:flex;gap:10px;align-items:center;margin:12px 0;font-weight:600}.deliver .tick input{width:22px;height:22px;min-height:0;flex:none;margin:0}.deliver .seg{margin:10px 0}
+.find{display:flex;gap:8px}.find input{height:40px;min-height:40px;margin:0;width:260px;font-size:14px}.fine{font-size:13px;text-align:center;margin-top:10px}.fine a,.note.warn a{text-decoration:underline}.helpdoc h2{font-size:18px;margin:22px 0 6px}
+.receipt{max-width:560px;margin:30px auto;padding:30px;background:#fff;color:#0c1022;border:1px solid #dfe3ee;border-radius:18px}.receipt header{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.receipt h1{margin-bottom:14px}.receipt dl>div{padding:9px 0;border-bottom:1px solid #e6e9f2}.receipt dd{text-align:right}.receipt .mute{margin:16px 0}
+@media(max-width:900px){.feetop{grid-template-columns:1fr}.feetop aside{position:static;order:-1}}@media(max-width:600px){.find{flex:1}.find input{width:100%}.shead:has(.find){flex-wrap:wrap}.receipt{margin:12px}}
+@media print{.receipt{border:0;margin:0 auto}}
+.find input,.paybox input,.paybox select{border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:0 12px;font:inherit;font-size:14px}
+.deliver .qrbox,.deliver .qr{display:block}.deliver .qr{margin:10px auto;max-width:230px}.deliver input.ref{letter-spacing:0;font-size:15px;font-weight:500;margin-top:10px}.deliver .seg button{flex:1;text-align:center}.deliver input::placeholder{letter-spacing:0;font-weight:500;font-size:15px}
+.feetop>*,.split>*{min-width:0}td{font-variant-numeric:tabular-nums}@media(max-width:600px){.req{flex-wrap:wrap}.req .grow{flex-basis:100%}.tablewrap:has(.paybox) table{min-width:640px}td b{white-space:nowrap}}
+.split .bill{max-width:none}

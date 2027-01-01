@@ -16,7 +16,10 @@ Quick delivery for neighbourhood shops. Next.js 16 with SQLite built into Node (
 Demo passcodes are in `.env.example`. In production you must set your own before the first start.
 
 - Business rules (fees, hours, limits): `lib/config.ts`
-- Outside services: `lib/services.ts`. MSG91, WhatsApp and Google Maps calls are written but untested against real accounts.
+- Money: `lib/money.ts`. Shoppers pay NextCorner once per order; each shop's part stays owed until a payout covers it. Screens: `/admin/money` (payouts, Runner cash, UPI checks, refunds), `/admin/fees` (shop fee and receipts), `/runner/day`, `/store/earnings`.
+- Business details and the UPI ID: `/admin/settings`, which also lists what is left before going live. Logins: `/admin/team`.
+- Going live: [WHAT-WE-NEED.md](WHAT-WE-NEED.md). Signing shops: [onboarding/FIELD-PLAN.md](onboarding/FIELD-PLAN.md) and the visit tracker next to it.
+- Outside services: `lib/services.ts`. MSG91, WhatsApp, Razorpay and Google Maps calls are written but untested against real accounts.
 - Order rules: `lib/orders.ts`
 - Demo shops and categories: `lib/catalog.ts`
 - Ready-made catalogue (609 products with photos): `lib/master.json`, photos in `public/pics`. Admins see it at `/admin/catalogue`; a shop ticks what it sells under Products, "Choose products".

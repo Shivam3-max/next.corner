@@ -4,11 +4,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const env = process.env;
 const on = (...k: string[]) => k.every((x) => !!env[x]);
 
+export const razorpayOn = () => on("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET");
 export const services = () => [
   { key: "maps", name: "Google Maps", does: "Finds a shopper's Corner from any typed address", ready: on("GOOGLE_MAPS_SERVER_KEY"), demo: "Sector, pin code and live location work without it" },
   { key: "otp", name: "MSG91 one-time codes", does: "Confirms mobile numbers before the first order", ready: on("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID"), demo: "Numbers are checked for format only" },
   { key: "whatsapp", name: "WhatsApp alerts", does: "Tells a store about a new order", ready: on("WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"), demo: "Stores see orders on their screen, with a sound" },
-  { key: "razorpay", name: "Razorpay payments", does: "Online payment and store payouts", ready: false, demo: on("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET") ? "Keys found. Checkout still needs to be switched on and tested" : "Cash or UPI to the Runner at the door" },
+  { key: "razorpay", name: "Razorpay payments", does: "Lets shoppers pay by card, UPI or net banking on the order page", ready: razorpayOn(), demo: "Cash or UPI to the Runner at the door" },
 ];
 
 const call = (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(6000), cache: "no-store" });
@@ -41,6 +42,20 @@ export async function alertStore(phone: string | null, orderCode: string) {
     });
     if (!r.ok) console.error("WhatsApp alert failed", r.status);
   } catch { console.error("WhatsApp alert failed"); }
+}
+
+/** Opens a payment at Razorpay for one order. Amounts there are in paise. */
+export async function razorpayOrder(amount: number, code: string): Promise<string | null> {
+  try {
+    const r = await call("https://api.razorpay.com/v1/orders", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Basic " + Buffer.from(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET).toString("base64") }, body: JSON.stringify({ amount: amount * 100, currency: "INR", receipt: code }) });
+    if (!r.ok) { console.error("Razorpay order failed", r.status); return null; }
+    return (await r.json()).id ?? null;
+  } catch { console.error("Razorpay order failed"); return null; }
+}
+/** Razorpay signs the whole message body with the webhook secret. */
+export function webhookOk(body: string, signature: string, secret: string) {
+  const want = createHmac("sha256", secret).update(body).digest(), got = Buffer.from(signature, "hex");
+  return got.length === want.length && timingSafeEqual(want, got);
 }
 
 /** Razorpay signs "<order id>|<payment id>" with the key secret. */

@@ -36,7 +36,8 @@ test("one Bag, two stores, one delivery", () => {
   assert.throws(() => O.deliver(o.id, 1, o.otp), /not out for delivery/);
   O.pickUp(parts[1].id, 1); assert.equal(order(o.id).status, "on_the_way");
   assert.throws(() => O.deliver(o.id, 1, "0000"), /does not match/); assert.equal(order(o.id).otp_tries, 1);
-  O.deliver(o.id, 1, o.otp); assert.equal(order(o.id).status, "delivered");
+  assert.throws(() => O.deliver(o.id, 1, o.otp), /how the customer paid/);
+  O.deliver(o.id, 1, o.otp, "cash"); assert.equal(order(o.id).status, "delivered");
   assert.throws(() => O.cancelByAdmin(o.id), /closed/);
   const m = storeMonth(1); assert.equal(m.reduce((t, s) => t + s.sales, 0), o.subtotal); assert.equal(m.reduce((t, s) => t + s.orders, 0), 2);
 });

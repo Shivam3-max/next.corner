@@ -6,12 +6,14 @@ import { randomInt } from "node:crypto";
 import { all, get, run, tx, checkPass, hashPass } from "./db";
 import { CATEGORIES } from "./catalog";
 import * as O from "./orders";
-import { alertStore, geocode, otpRequired, sendOtp } from "./services";
+import * as M from "./money";
+import { alertStore, geocode, otpRequired, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
+import { saveSettings, upiOk, type Settings } from "./settings";
 import { cookieOpts, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
 import { importSheet, type Preview } from "./sheet";
 import { listReady, readyPic, type Pick as Picked } from "./ready";
 import { dropPhoto, savePhoto } from "./photos";
-import type { Corner, Result } from "./types";
+import type { Corner, Order, Result } from "./types";
 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const cleanPhone = (v: unknown) => str(v, 20).replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
@@ -129,7 +131,7 @@ export async function login(_: unknown, fd: FormData): Promise<{ error: string }
   const role = str(fd.get("role"), 10) as Role, user = str(fd.get("username"), 40).toLowerCase(), pass = str(fd.get("passcode"), 100);
   const key = "login:" + user, now = Date.now();
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, now - 9e5)!.n >= 6) return { error: "Too many tries. Wait 15 minutes." };
-  const s = get<{ id: number; pass: string }>("SELECT id,pass FROM staff WHERE username=? AND role=?", user, role);
+  const s = get<{ id: number; pass: string }>("SELECT id,pass FROM staff WHERE username=? AND role=? AND off=0", user, role);
   if (!checkPass(pass, s?.pass ?? DUMMY) || !s) { run("INSERT INTO attempts VALUES(?,?)", key, now); return { error: "That username or passcode is not right." }; }
   run("DELETE FROM attempts WHERE key=?", key);
   await startSession(s.id);
@@ -232,9 +234,9 @@ export async function runnerPick(partId: number) {
   const s = await needStaff("runner");
   const r = await guard(() => O.pickUp(Number(partId), s.ref_id)); revalidatePath("/runner"); return r;
 }
-export async function runnerDeliver(orderId: number, otp: string) {
+export async function runnerDeliver(orderId: number, otp: string, how = "", ref = "") {
   const s = await needStaff("runner");
-  const r = await guard(() => O.deliver(Number(orderId), s.ref_id, str(otp, 4))); revalidatePath("/runner"); return r;
+  const r = await guard(() => O.deliver(Number(orderId), s.ref_id, str(otp, 4), str(how, 10), str(ref, 40))); revalidatePath("/runner", "layout"); return r;
 }
 export async function adminCancel(orderId: number) {
   await needStaff("admin");
@@ -317,4 +319,64 @@ export async function setCornerLive(id: number): Promise<Result> {
   const c = get<{ s: number; r: number }>("SELECT (SELECT count(*) FROM stores WHERE corner_id=?1) s,(SELECT count(*) FROM runners WHERE corner_id=?1) r", Number(id))!;
   if (!c.s || !c.r) return { ok: false, error: "A Corner needs at least one store and one Runner before it opens." };
   run("UPDATE corners SET status='live' WHERE id=?", Number(id)); revalidatePath("/admin/growth"); return { ok: true };
+}
+
+/* ---------- money ---------- */
+const money = async (fn: () => unknown): Promise<Result> => { await needStaff("admin"); const r = await guard(fn); revalidatePath("/admin", "layout"); return r; };
+export async function paidStore(storeId: number, expected: number, method: string, ref: string) { return money(() => M.payStore(Number(storeId), Number(expected), str(method, 10), str(ref, 60))); }
+export async function undoPayout(id: number) { return money(() => M.voidPayout(Number(id))); }
+export async function receiveCash(runnerId: number, amount: number) { return money(() => M.takeCash(Number(runnerId), Number(amount))); }
+export async function undoHandover(id: number) { return money(() => M.voidHandover(Number(id))); }
+export async function recordStoreFee(storeId: number, method: string, ref: string) { return money(() => M.recordFee(Number(storeId), str(method, 10), str(ref, 60))); }
+export async function cancelStoreFee(id: number) { return money(() => M.voidFee(Number(id))); }
+export async function upiSeen(orderId: number) { return money(() => run("UPDATE orders SET matched_at=? WHERE id=? AND paid_how='upi'", Date.now(), Number(orderId))); }
+export async function refundSent(orderId: number) { return money(() => run("UPDATE orders SET refunded_at=? WHERE id=? AND refund_due>0", Date.now(), Number(orderId))); }
+
+export type PayStart = { ok: true; key: string; order: string; paise: number } | { ok: false; error: string };
+const payable = async (code: string) => get<Order>("SELECT * FROM orders WHERE code=? AND customer=?", str(code, 20), (await shopper()) ?? "");
+/** Opens only once every bag is collected, because that is when the bill stops changing. */
+export async function startPay(code: string): Promise<PayStart> {
+  const o = await payable(code);
+  if (!o || !razorpayOn()) return { ok: false, error: "Online payment is not available for this order." };
+  if (o.paid_at) return { ok: false, error: "This order is already paid." };
+  if (o.status !== "on_the_way") return { ok: false, error: "You can pay once your Runner has every bag." };
+  const id = o.rzp_order ?? await razorpayOrder(o.total, o.code);
+  if (!id) return { ok: false, error: "We couldn't open online payment. Pay your Runner instead." };
+  run("UPDATE orders SET rzp_order=? WHERE id=?", id, o.id);
+  return { ok: true, key: process.env.RAZORPAY_KEY_ID!, order: id, paise: o.total * 100 };
+}
+export async function finishPay(code: string, paymentId: string, signature: string): Promise<Result> {
+  const o = await payable(code), pid = str(paymentId, 60);
+  if (!o?.rzp_order || !razorpayOn() || !paymentSignatureOk(o.rzp_order, pid, str(signature, 200), process.env.RAZORPAY_KEY_SECRET!)) return { ok: false, error: "We couldn't confirm that payment. If money left your account, contact us before paying again." };
+  M.markOnline(o.rzp_order, pid, null); revalidatePath("/orders", "layout"); return { ok: true };
+}
+
+/* ---------- settings and logins ---------- */
+export async function updateSettings(f: Partial<Settings>): Promise<Result> {
+  await needStaff("admin");
+  const s: Settings = { payee: str(f.payee, 60), upi: str(f.upi, 100), business: str(f.business, 100), address: str(f.address, 200), phone: cleanPhone(str(f.phone, 20)), email: str(f.email, 100) };
+  if (s.upi && !upiOk(s.upi)) return { ok: false, error: "That UPI ID doesn't look right. It should look like name@bank." };
+  if (s.upi && s.payee.length < 3) return { ok: false, error: "Enter the name people see when they pay." };
+  if (s.phone && !phoneOk(s.phone)) return { ok: false, error: "Enter a valid 10-digit support number." };
+  if (s.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email)) return { ok: false, error: "Enter a valid support email." };
+  saveSettings(s); revalidatePath("/", "layout"); return { ok: true };
+}
+export async function setLogin(staffId: number, off: boolean): Promise<Result> {
+  await needStaff("admin");
+  const s = get<{ role: string; ref_id: number }>("SELECT role,ref_id FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
+  if (!s) return { ok: false, error: "Login not found." };
+  tx(() => {
+    run("UPDATE staff SET off=? WHERE id=?", off ? 1 : 0, Number(staffId));
+    if (off) { run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); if (s.role === "store") run("UPDATE stores SET paused=1 WHERE id=?", s.ref_id); }
+  });
+  revalidatePath("/admin", "layout"); return { ok: true };
+}
+export async function changeMyPasscode(now: string, next: string): Promise<Result> {
+  const me = await needStaff("admin"), key = "pass:" + me.id;
+  if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, Date.now() - 9e5)!.n >= 6) return { ok: false, error: "Too many tries. Wait 15 minutes." };
+  if (!checkPass(str(now, 100), get<{ pass: string }>("SELECT pass FROM staff WHERE id=?", me.id)!.pass)) { run("INSERT INTO attempts VALUES(?,?)", key, Date.now()); return { ok: false, error: "Your current passcode is not right." }; }
+  const p = str(next, 100);
+  if (p.length < 12) return { ok: false, error: "Use at least 12 characters." };
+  tx(() => { run("UPDATE staff SET pass=? WHERE id=?", hashPass(p), me.id); run("DELETE FROM sessions WHERE staff_id=?", me.id); });
+  await startSession(me.id); return { ok: true };
 }

@@ -1,0 +1,20 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import Logo from "@/components/Logo";
+import { RULES, rupees } from "@/lib/config";
+import { settings, type Settings } from "@/lib/settings";
+type Doc = { t: string; body: (s: Settings, who: string) => [string, string][] };
+const contact = (s: Settings) => [s.phone && `call ${s.phone}`, s.email && `write to ${s.email}`].filter(Boolean).join(" or ") || "ask your Corner Manager";
+/** Plain first drafts that match how the platform works today. Have a lawyer check them before launch. */
+const DOCS: Record<string, Doc> = {
+  contact: { t: "Help and contact", body: (s, who) => [["Talk to us", `For help with an order, ${contact(s)}. Keep your order number ready.`], ["Who we are", `NextCorner is run by ${who}.${s.address ? ` ${s.address}.` : ""}`], ["A problem with an item", "Open the order within 24 hours of delivery and tap Easy Swap. The store that sold it will see your message."]] },
+  terms: { t: "Terms", body: (_, who) => [["What NextCorner does", `NextCorner, run by ${who}, lets you order from independent shops near you and brings the order to your door. Each shop sells its own products and sets its own prices, up to the MRP.`], ["Ordering", `The minimum Bag is ${rupees(RULES.minBag)}. Delivery costs ${rupees(RULES.deliveryFee)}, or is free from ${rupees(RULES.freeDeliveryFrom)}. Delivery times are estimates.`], ["If something is not available", "A shop may mark an item as not available. It is taken off your bill and you don't pay for it."], ["Paying", "You pay NextCorner once for the whole order, in cash, by UPI, or online where it is offered. We pass each shop its part."], ["Your delivery code", "Give the code to the Runner only when the order is in your hands. It confirms you received it."], ["Age-restricted items", "You must be old enough by law to buy any age-restricted item. The Runner may ask for proof."]] },
+  privacy: { t: "Privacy", body: (s) => [["What we keep", "Your name, mobile number, delivery address, notes and orders. If you use your location to find your Corner, we use it once and don't store it."], ["Who sees it", "A shop sees your first name and what you ordered from it. The Runner sees your name, number, address and note so they can deliver. Our team can see orders to help you."], ["Services we use", "Where switched on, companies that send SMS codes, look up addresses or take online payments get only what they need. We never see or store your card number or UPI PIN."], ["On your device", "We store a small code that remembers your Corner, Bag and orders. Clearing your browser data removes it."], ["Your choice", `To see, correct or delete your details, ${contact(s)}. We may have to keep bills for as long as tax law requires.`]] },
+  refunds: { t: "Cancellations and refunds", body: (s) => [["Cancelling", "You can cancel from the order page until a store starts packing. After that, contact us."], ["Items that were not available", "They come off the bill before you pay, so there is nothing to refund."], ["Wrong, damaged or poor items", "Tap Easy Swap on the order within 24 hours of delivery. The store will replace the item."], ["If you already paid", "If an order is cancelled after you paid, we send the full amount back to the account you paid from. Your bank may take a few days to show it."], ["Not sorted out?", `Tell us: ${contact(s)}.`]] },
+};
+type P = { params: Promise<{ doc: string }> };
+export async function generateMetadata({ params }: P) { return { title: DOCS[(await params).doc]?.t }; }
+export default async function Page({ params }: P) {
+  const key = (await params).doc, d = Object.hasOwn(DOCS, key) ? DOCS[key] : notFound(), s = settings();
+  return <main className="wrap page credits helpdoc"><Link href="/"><Logo /></Link><nav className="chips">{Object.entries(DOCS).map(([k, x]) => <Link key={k} href={"/help/" + k} className={k === key ? "on" : ""}>{x.t}</Link>)}</nav><h1 className="h1">{d.t}</h1>{d.body(s, s.business || s.payee).map(([h, t]) => <section key={h}><h2>{h}</h2><p>{t}</p></section>)}</main>;
+}

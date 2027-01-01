@@ -1,66 +1,94 @@
-# NextCorner: what I need from you
+# NextCorner: going live
 
-Nothing here blocks you from testing. The platform already runs in demo mode.
+The platform runs fully on cash and your own UPI scanner. Everything marked **Must** comes before the first real shopper.
 Prices were looked up on 1 January 2027, mostly from third-party pages. Check each one before paying.
 
-**Do not send passwords or keys in chat.** Create the account, then paste the key into the server settings
-file (`.env.local` on your computer, or the host's settings page). The exact names are in `.env.example`.
+**Never send passwords or keys in chat, and never put them in this public repository.** Paste each key into the
+host's settings page. The exact names are in `.env.example`.
 
-## Stage 1: before the first real shopper
+## How the money moves
 
-| # | What | Why | What to do | Cost |
-|---|---|---|---|---|
-| 1 | Domain | The website address | Check and buy `nextcorner.in`. It showed no registration on 1 January. | Shown at checkout |
-| 2 | Trademark check | Avoid renaming later | Ask a trademark agent to search "NextCorner" for apps, retail and delivery | Ask the agent |
-| 3 | Company, PAN, GST, current account | Payments, SMS and shop agreements all ask for them | Ask your CA which company to use, and how GST applies to delivery | Ask your CA |
-| 4 | Hosting | Puts the site online | One small server **with its own disk**. Vercel alone will not keep the current database. | Depends on host |
-| 5 | Business mobile number | WhatsApp alerts and support | A new number that is not already used on the WhatsApp app | SIM plan |
+1. The shopper pays **NextCorner once** for the whole Bag, even when it comes from several shops. It is one scanner, never the shops' own.
+2. The Runner shows a code made for that order, with the amount and order number filled in, or takes cash.
+3. Admin > Money splits the order. Each shop is owed its own items, less the delivery share.
+4. You check each UPI payment against your bank statement, collect the Runner's cash, pay each shop, and record it.
+5. Each shop sees what is due, what was sent, and its fee receipts on its Earnings page.
 
-## Stage 2: outside services
+Nothing here sends money by itself. You make each transfer, then record it.
 
-| # | Service | What it adds | What you create | Settings it fills | Cost |
-|---|---|---|---|---|---|
-| 6 | Google Maps Platform | Finds a Corner from any typed address | Google Cloud project with billing, Geocoding API only, key limited to our server | `GOOGLE_MAPS_SERVER_KEY` | India pricing lists 70,000 free requests a month, then $1.50 per 1,000 |
-| 7 | MSG91 | One-time code to confirm mobile numbers | Account, DLT registration, one approved code template | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | About ₹0.15 to ₹0.25 per SMS, plus about ₹5,900 once for DLT |
-| 8 | WhatsApp Cloud API | New-order alert on the shop's WhatsApp | Meta Business account, verified number, approved template `new_order_alert` with one blank for the order number | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | About ₹0.12 to ₹0.13 per message, plus GST |
-| 9 | Razorpay | Online payment | Business account with KYC, then ask for **Route**, which splits money between shops | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | 2% listed for the gateway. Route is priced separately. |
+## Must do
 
-**Start 7, 8 and 9 first.** Each one needs an outside approval.
+| # | What | Who | Detail |
+|---|---|---|---|
+| 1 | CA check | You | Ask the questions below before collecting money for other shops |
+| 2 | UPI ID | You | Enter it in Admin > Settings, then scan the ₹1 test code. Use a **business** UPI ID: some UPI apps block codes with a preset amount on personal IDs |
+| 3 | Business name, address, support number, email | You | Same page. Receipts and the contact page use them |
+| 4 | Hosting | Developer | One small server **with its own disk**, Node 22.13 or newer, HTTPS. Vercel alone will not keep this database |
+| 5 | Domain | You | `nextcorner.in` showed no registration on 1 January |
+| 6 | Trademark check | You | Ask an agent to search "NextCorner" for apps, retail and delivery |
+| 7 | FSSAI licence | You | Platforms listing food need their own central licence. Food shops must each give a valid number |
+| 8 | Lawyer check | You | The drafts at `/help/terms`, `/help/privacy` and `/help/refunds`, and the brand photos we show |
+| 9 | One Runner | You | Name, licence, vehicle papers, insurance, and who employs them |
+| 10 | First shops | You | At least one shop and one Runner opens a Corner. Aim for 8 or more before telling shoppers |
 
-**Risk with Razorpay Route:** Razorpay's own FAQ says accounts can be refused for not meeting a minimum turnover
-or RBI transparency rules. A new company may not qualify at first. Until then we collect cash or UPI at the door.
+## Questions for your CA
 
-## Stage 3: the first real Corner
+- Can RelyTask Solutions collect money for NextCorner, or should NextCorner have its own firm and current account?
+- As an e-commerce operator, do we need GST registration from day one, GST TCS (0.5%) and income-tax TDS (0.1%) on shops' sales?
+- Can shops without GST sell through us?
+- How do we bill the ₹1,999 fee and the delivery share with GST?
+- Do RBI payment-aggregator rules affect holding shoppers' money before paying shops, and how fast must we pay?
 
-| # | What | Detail |
-|---|---|---|
-| 10 | The sector | Confirm Sector 23, or name another. I also need its exact boundary. |
-| 11 | 15 shops | Shop name, owner, mobile number, category, opening hours, and FSSAI, drug or GST number where it applies |
-| 12 | Products | 100 to 200 fast sellers per shop with size, MRP and price. Use the Excel sheet from the shop's Products page. |
-| 13 | Photos | One clear photo per product, plus the shop front. Drawings stand in until then. |
-| 14 | One Runner | Name, licence, vehicle papers, insurance, and who employs them |
-| 15 | UPI code | The company's UPI QR for the Runner to show at the door |
+## Outside services
+
+| Service | What it adds | Settings it fills | Cost |
+|---|---|---|---|
+| MSG91 | Confirms mobile numbers, which stops most fake orders | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | About ₹0.15 to ₹0.25 per SMS, plus about ₹5,900 once for DLT |
+| Razorpay | Card, UPI and net banking on the order page, confirmed by itself | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | 2% listed for the gateway |
+| WhatsApp Cloud API | New-order alert on the shop's WhatsApp | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | About ₹0.12 to ₹0.13 per message, plus GST |
+| Google Maps | Finds a Corner from any typed address | `GOOGLE_MAPS_SERVER_KEY` | 70,000 free requests a month in India pricing |
+
+Each one waits on an outside approval, so apply early. Start with MSG91 and Razorpay.
+
+**Razorpay:** start with test keys. Turn on automatic capture, and add a webhook for `payment.captured` at
+`https://YOUR-DOMAIN/api/razorpay`. Shoppers can pay once the Runner has every bag, because that is when the bill stops
+changing. The code is checked with made-up messages only. It has **not** run against a real Razorpay account yet.
+
+**Splitting automatically (Razorpay Route):** Razorpay's FAQ says accounts can be refused below a minimum turnover.
+Until you qualify, pay shops yourself from Admin > Money.
+
+## Putting it on a server (developer)
+
+```bash
+npm ci && npm run build
+```
+Set before the first start: `DEMO_ADMIN_PASSCODE` (the first admin passcode; change it after signing in), `DATABASE_FILE`, `PHOTO_DIR` and `BACKUP_DIR` on the
+permanent disk. Leave `DEMO_SHOPS` unset, so the site starts with no made-up shops. Then:
+```bash
+npm start
+```
+- Run one copy only. SQLite and several servers don't mix.
+- Put it behind HTTPS. Sign-in cookies are not sent without it.
+- Run `npm run backup` once a day. Copy the backup folder to another machine, and practise restoring it once.
+- Admin > Settings has a live checklist. Real shoppers come only when every "must" line is ticked.
 
 ## Decisions only you can make
 
-1. Is ₹999 a month plus ₹20 an order right for shops?
-2. Is ₹15 delivery, free from ₹199, minimum Bag ₹99 right for shoppers?
-3. Who answers when a shop does not accept an order in time?
-4. Prescription medicines: stay out until a lawyer clears it. The demo pharmacy sells none.
-5. When do shops get their money: daily, or weekly? Shopkeepers will ask this first.
-6. Terms, privacy and refund pages: I can draft them, and a lawyer should check them.
-
-## Still to build when the accounts are ready
-
-- Online payment at checkout, refunds and shop payouts
-- Moving to a larger database before we run several busy Corners
-- Phone apps for the Play Store and App Store
+1. Is ₹1,999 monthly? It is set that way in `lib/config.ts` (`storeFee`, `storeFeeMonths`).
+2. Keep the ₹20 share on each order as well? On a very small sale it is more than the sale itself.
+3. When are shops paid? They will ask this first.
+4. What happens when a fee is overdue? Today it only shows as overdue. Nothing closes by itself.
+5. Who answers when a shop does not accept an order in time?
+6. Prescription medicines stay out until a lawyer clears them.
 
 ## Sources
-- Google Maps India pricing: https://developers.google.com/maps/billing-and-pricing/pricing-india
-- WhatsApp pricing: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
+- FSSAI on e-commerce food businesses: https://fssai.gov.in/upload/advisories/2024/12/674efa161d756Adobe%20Scan%203%20Dec%202024.pdf
+- TDS on e-commerce sales: https://incometaxindia.gov.in/w/section-194-o-6
+- GST TCS: https://www.taxmann.com/post/blog/what-is-tcs-tax-collected-at-source-under-gst/
+- RBI payment aggregator directions: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12896
+- Razorpay Route FAQ: https://razorpay.com/docs/payments/route/faqs.md
+- Razorpay pricing: https://razorpay.com/pricing/
 - WhatsApp India rates (third party): https://whautomate.com/whatsapp-business-api-pricing-india
 - MSG91 rates (third party): https://productgrowth.in/numbers/sms-otp-cost-india/
 - DLT fee: https://www.infobip.com/docs/essentials/asia-registration/dlt-registration
-- Razorpay Route FAQ: https://razorpay.com/docs/payments/route/faqs.md
-- Razorpay pricing: https://razorpay.com/pricing/
+- Google Maps India pricing: https://developers.google.com/maps/billing-and-pricing/pricing-india

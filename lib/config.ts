@@ -3,7 +3,9 @@ export const RULES = {
   minBag: 99,
   freeDeliveryFrom: 199,
   deliveryFee: 15,
-  storeMonthly: 999,
+  /** What a shop pays for its Spot, and how many months one payment covers. */
+  storeFee: 1999,
+  storeFeeMonths: 1,
   storePerOrder: 20,
   runnerMonthlyCost: 35000,
   openHour: 8,

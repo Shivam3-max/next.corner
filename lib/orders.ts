@@ -116,7 +116,7 @@ export function pickUp(partId: number, runnerId: number) {
   });
 }
 
-export function deliver(orderId: number, runnerId: number, otp: string) {
+export function deliver(orderId: number, runnerId: number, otp: string, how = "", ref = "") {
   // The wrong-code counter must survive, so failure is reported after the transaction commits.
   const error = tx(() => {
     const o = get<Order>("SELECT * FROM orders WHERE id=? AND runner_id=?", orderId, runnerId);
@@ -125,6 +125,10 @@ export function deliver(orderId: number, runnerId: number, otp: string) {
     if (o.otp !== otp.trim()) {
       run("UPDATE orders SET otp_tries=otp_tries+1 WHERE id=?", orderId);
       return "That code does not match. Ask the customer to read it again.";
+    }
+    if (!o.paid_at) {
+      if (how !== "cash" && how !== "upi") return "Choose how the customer paid: cash or UPI.";
+      run("UPDATE orders SET paid_at=?,paid_how=?,paid_ref=? WHERE id=?", Date.now(), how, how === "upi" ? ref.trim().slice(0, 40) : "", orderId);
     }
     run("UPDATE orders SET status='delivered',delivered_at=? WHERE id=?", Date.now(), orderId);
     return "";
@@ -146,6 +150,7 @@ export function cancelByAdmin(orderId: number) {
   tx(() => {
     const o = get<Order>("SELECT * FROM orders WHERE id=?", orderId);
     if (!o || o.status === "delivered" || o.status === "cancelled") return fail("This order is already closed.");
+    if (o.paid_at) run("UPDATE orders SET refund_due=? WHERE id=?", o.total, orderId);
     run("UPDATE order_stores SET status='rejected' WHERE order_id=?", orderId);
     settle(orderId);
   });

@@ -31,7 +31,7 @@ export type Staff = { id: number; role: Role; ref_id: number; username: string }
 export async function staff(role: Role): Promise<Staff | null> {
   const t = (await cookies()).get("nc_staff")?.value;
   if (!t) return null;
-  return get<Staff>("SELECT s.id,s.role,s.ref_id,s.username FROM sessions x JOIN staff s ON s.id=x.staff_id WHERE x.token=? AND x.expires>? AND s.role=?", sha(t), Date.now(), role) ?? null;
+  return get<Staff>("SELECT s.id,s.role,s.ref_id,s.username FROM sessions x JOIN staff s ON s.id=x.staff_id WHERE x.token=? AND x.expires>? AND s.role=? AND s.off=0", sha(t), Date.now(), role) ?? null;
 }
 export async function needStaff(role: Role): Promise<Staff> { return (await staff(role)) ?? redirect("/login?for=" + role); }
 

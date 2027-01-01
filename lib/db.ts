@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS questions(id INTEGER PRIMARY KEY, store_id INTEGER RE
 CREATE TABLE IF NOT EXISTS swaps(id INTEGER PRIMARY KEY, order_item_id INTEGER UNIQUE REFERENCES order_items(id), store_id INTEGER, reason TEXT, status TEXT DEFAULT 'open', created_at INTEGER);
 CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY, area TEXT, phone TEXT, created_at INTEGER, UNIQUE(area, phone));
 CREATE TABLE IF NOT EXISTS phone_codes(customer TEXT PRIMARY KEY, phone TEXT, hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0, verified INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), orders INTEGER, sales INTEGER, share INTEGER, amount INTEGER, method TEXT CHECK(method IN('cash','upi','bank')), ref TEXT, created_at INTEGER, voided_at INTEGER);
+CREATE TABLE IF NOT EXISTS handovers(id INTEGER PRIMARY KEY, runner_id INTEGER REFERENCES runners(id), amount INTEGER CHECK(amount>0), created_at INTEGER, voided_at INTEGER);
+CREATE TABLE IF NOT EXISTS store_fees(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), amount INTEGER, method TEXT CHECK(method IN('cash','online')), ref TEXT, starts INTEGER, ends INTEGER, created_at INTEGER, voided_at INTEGER);
 CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY, corner_id INTEGER, area TEXT, shop TEXT, owner TEXT, phone TEXT, cat TEXT, status TEXT DEFAULT 'new', created_at INTEGER);
 `;
 
@@ -42,7 +46,11 @@ function passcode(name: string, demo: string) {
   return demo;
 }
 
+/** Made-up shops are for trying the platform. A live server starts with the admin login only. */
+const demoShops = () => process.env.DEMO_SHOPS ? process.env.DEMO_SHOPS === "1" : process.env.NODE_ENV !== "production";
+
 function seed(d: DatabaseSync) {
+  if (!demoShops()) { d.prepare("INSERT INTO staff(role,ref_id,username,pass) VALUES('admin',NULL,'admin',?)").run(hashPass(passcode("DEMO_ADMIN_PASSCODE", "corner-admin-23"))); return; }
   const pass = {
     admin: hashPass(passcode("DEMO_ADMIN_PASSCODE", "corner-admin-23")),
     store: hashPass(passcode("DEMO_STORE_PASSCODE", "corner-store-23")),
@@ -85,9 +93,13 @@ function open() {
   addColumn(d, "products", "photo TEXT");
   addColumn(d, "stores", "photo TEXT");
   addColumn(d, "products", "master_id TEXT");
+  addColumn(d, "staff", "off INTEGER DEFAULT 0");
+  addColumn(d, "order_stores", "payout_id INTEGER");
+  for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);
+  d.exec("UPDATE orders SET paid_at=delivered_at,paid_how=pay WHERE status='delivered' AND paid_at IS NULL");
   d.exec("BEGIN IMMEDIATE");
   try {
-    if (!(d.prepare("SELECT count(*) n FROM corners").get() as { n: number }).n) seed(d);
+    if (!(d.prepare("SELECT count(*) n FROM staff").get() as { n: number }).n) seed(d);
     d.exec("COMMIT");
   } catch (e) { d.exec("ROLLBACK"); throw e; }
   return d;

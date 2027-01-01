@@ -10,10 +10,12 @@
     "build": "next build",
     "start": "next start -p 3950",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "next": "^16.5.3",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.35",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.3"
