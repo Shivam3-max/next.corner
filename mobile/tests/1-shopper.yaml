@@ -4,6 +4,7 @@ appId: in.nextcorner.shop
 - extendedWaitUntil: { visible: "Your corner shops, in minutes.*", timeout: 60000 }
 - takeScreenshot: s1-welcome
 - tapOn: "Area or pin code"
+- tapOn: { text: "Continue", optional: true }
 - inputText: "1600"
 - extendedWaitUntil: { visible: ".*High Court.*", timeout: 20000 }
 - takeScreenshot: s2-pin-codes
@@ -34,5 +35,6 @@ appId: in.nextcorner.shop
 - takeScreenshot: s4-checkout
 - scrollUntilVisible: { element: "Place order.*", direction: DOWN }
 - tapOn: "Place order.*"
+- tapOn: { text: "Allow", optional: true }
 - extendedWaitUntil: { visible: "Waiting for your stores", timeout: 45000 }
 - takeScreenshot: s5-ordered
