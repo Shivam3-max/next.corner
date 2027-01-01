@@ -18,7 +18,7 @@ import { alertStore, geocode, otpRequired, pinAt, reviewCode, payOrdersOnline, p
 import { saveSettings, upiOk, type Settings } from "./settings";
 import { cookieOpts, device, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
 import { importSheet, type Preview } from "./sheet";
-import { listReady, readyPic, type Pick as Picked } from "./ready";
+import { dropProduct, listReady, putProduct, type Pick as Picked } from "./ready";
 import { dropPhoto, savePhoto } from "./photos";
 import type { Corner, Order, Result } from "./types";
 
@@ -220,26 +220,21 @@ export async function uploadShopPhoto(storeId: number, fd: FormData): Promise<Re
   });
   if (r.ok) refreshShop(); return r;
 }
+/** Without `name` only the price and stock change. With it, every detail does. A new product's ID comes back as `code`. */
 export async function saveProduct(storeId: number, f: { id?: number; name?: string; unit?: string; mrp?: number; price: number; in_stock: boolean; sub?: string }): Promise<Result> {
-  let id = 0;
-  const g = await guard(async () => { id = await shopFor(storeId); });
-  if (!g.ok) return g;
-  const price = Number(f.price);
-  if (!Number.isInteger(price) || price < 1 || price > 100000) return { ok: false, error: "Enter a price in whole rupees." };
-  if (f.id) {
-    const p = get<{ mrp: number }>("SELECT mrp FROM products WHERE id=? AND store_id=?", Number(f.id), id);
-    if (!p) return { ok: false, error: "Product not found." };
-    if (price > p.mrp) return { ok: false, error: `Price can't be above the MRP of ₹${p.mrp}.` };
-    run("UPDATE products SET price=?,in_stock=? WHERE id=? AND store_id=?", price, f.in_stock ? 1 : 0, Number(f.id), id);
-  } else {
-    const name = str(f.name, 60), unit = str(f.unit, 30), mrp = Number(f.mrp);
-    if (name.length < 2 || !unit) return { ok: false, error: "Enter the product name and size." };
-    if (!Number.isInteger(mrp) || mrp < price) return { ok: false, error: "MRP must be the same as or above your price." };
-    if (get("SELECT 1 x FROM products WHERE store_id=? AND lower(name)=lower(?) AND lower(unit)=lower(?)", id, name, unit)) return { ok: false, error: "You already have this product in this size." };
-    const st = get<{ cat: string; color: string }>("SELECT cat,color FROM stores WHERE id=?", id)!;
-    run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,?,?,?,?,?,?,?,?,'')", id, st.cat, str(f.sub, 30) || "More", name, unit, mrp, price, readyPic(name), st.color);
-  }
-  refreshShop(); return { ok: true };
+  let code = "";
+  const r = await guard(async () => { code = String(putProduct(await shopFor(storeId), f)); });
+  if (!r.ok) return r;
+  refreshShop(); return { ok: true, code };
+}
+export async function removeProduct(storeId: number, productId: number): Promise<Result> {
+  const r = await guard(async () => dropProduct(await shopFor(storeId), Number(productId)));
+  if (r.ok) refreshShop(); return r;
+}
+/** The shop sets where its money goes. Admin may do it while helping the shop join. */
+export async function savePayTo(storeId: number, f: M.PayToInput): Promise<Result> {
+  const r = await guard(async () => M.setPayTo(await shopFor(storeId), f));
+  if (r.ok) { refreshShop(); revalidatePath("/admin/money"); } return r;
 }
 /** Lists ticked items from the ready-made catalogue in a shop. */
 export async function listFromCatalogue(storeId: number, picks: Picked[]): Promise<{ ok: true; added: number } | { ok: false; error: string }> {
@@ -400,7 +395,11 @@ export async function deleteMe(): Promise<Result> {
 
 /* ---------- money ---------- */
 const money = async (fn: () => unknown): Promise<Result> => { await needStaff("admin"); const r = await guard(fn); revalidatePath("/admin", "layout"); return r; };
-export async function paidStore(storeId: number, expected: number, method: string, ref: string) { return money(() => M.payStore(Number(storeId), Number(expected), str(method, 10), str(ref, 60))); }
+export async function paidStore(storeId: number, expected: number, method: string, ref: string) {
+  const r = await money(() => M.payStore(Number(storeId), Number(expected), str(method, 10), str(ref, 60)));
+  if (r.ok) { revalidatePath("/store/earnings"); after(() => tellStore(Number(storeId), { title: "Payment sent", body: `₹${Number(expected).toLocaleString("en-IN")} for your delivered orders.`, url: "/store/earnings" })); }
+  return r;
+}
 export async function undoPayout(id: number) { return money(() => M.voidPayout(Number(id))); }
 export async function receiveCash(runnerId: number, amount: number) { return money(() => M.takeCash(Number(runnerId), Number(amount))); }
 export async function undoHandover(id: number) { return money(() => M.voidHandover(Number(id))); }

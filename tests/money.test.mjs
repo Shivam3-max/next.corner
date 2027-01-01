@@ -137,3 +137,18 @@ test("a live server starts with the admin login and no made-up shops, and backup
   for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse(execFileSync("node", ["--input-type=module", "-e", js], opt)), { f: 1, s: 0, c: 0 });
   assert.match(execFileSync("node", ["scripts/backup.mjs"], opt), /Backed up/);
 });
+
+test("a shop's payout details are checked, shortened and flagged when they change", () => {
+  const set = (f) => M.setPayTo(G, { name: "Fresh Basket", ...f });
+  for (const bad of [{ way: "upi", upi: "nobank" }, { way: "bank", account: "123", ifsc: "HDFC0001234" }, { way: "bank", account: "123456789012", ifsc: "HDFC1001234" }, { way: "upi", upi: "a@bank", name: "" }]) assert.throws(() => set(bad), O.UserError);
+  assert.equal(M.payTo(G), undefined); set({ way: "upi", upi: "fresh@bank" });
+  assert.equal(M.justChanged(M.payTo(G)), false); assert.match(M.payToShort(M.payTo(G)), /fresh@bank/);
+  set({ way: "bank", account: "1234 5678 9012", ifsc: "hdfc0001234" }); const p = M.payTo(G);
+  assert.deepEqual([p.upi, p.account, p.ifsc, M.justChanged(p)], [null, "123456789012", "HDFC0001234", true]);
+  assert.doesNotMatch(M.payToShort(p), /12345678/); assert.equal(M.payTo(T), undefined);
+});
+test("a payout lists exactly the orders inside it", () => {
+  const o = out(); O.deliver(o.id, 1, o.otp, "cash"); assert.ok(M.ordersIn(G, null).some((x) => x.code === o.code));
+  const d = due(G), waiting = M.ordersIn(G, null), id = M.payStore(G, d.sales, "upi", "REF12345"), paid = M.ordersIn(G, id);
+  assert.deepEqual(paid, waiting); assert.equal(paid.reduce((n, x) => n + x.amount, 0), d.sales); assert.equal(M.ordersIn(G, null).length, 0);
+});

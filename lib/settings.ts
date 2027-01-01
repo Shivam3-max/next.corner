@@ -14,5 +14,6 @@ export const upiOk = (id: string) => /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9]{
 /** The text inside a UPI QR: scanning it fills in who, how much and the order number. */
 export function upiLink(s: Settings, amount: number, note: string) {
   if (!upiOk(s.upi)) return null;
-  return `upi://pay?pa=${encodeURIComponent(s.upi)}&pn=${encodeURIComponent(s.payee)}&am=${amount}.00&cu=INR&tn=${encodeURIComponent(note)}`;
+  return upiTo(s.upi, s.payee, amount, note);
 }
+export const upiTo = (id: string, name: string, amount: number, note: string) => `upi://pay?pa=${encodeURIComponent(id)}&pn=${encodeURIComponent(name)}&am=${amount}.00&cu=INR&tn=${encodeURIComponent(note)}`;

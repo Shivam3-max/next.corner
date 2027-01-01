@@ -1,5 +1,6 @@
 import { all, get, run, tx } from "./db";
 import { RULES } from "./config";
+import { upiOk } from "./settings";
 import { UserError } from "./orders";
 import type { Order } from "./types";
 const fail = (m: string): never => { throw new UserError(m); };
@@ -50,6 +51,25 @@ export const voidPayout = (id: number) => tx(() => {
   if (!run("UPDATE payouts SET voided_at=? WHERE id=? AND voided_at IS NULL", Date.now(), id).changes) fail("Payout not found.");
   run("UPDATE order_stores SET payout_id=NULL WHERE payout_id=?", id);
 });
+
+/* ---------- where a shop's money goes ---------- */
+export type PayTo = { store_id: number; name: string; upi: string | null; account: string | null; ifsc: string | null; changes: number; at: number };
+export type PayToInput = { way: string; name: string; upi?: string; account?: string; ifsc?: string };
+export const payTo = (storeId: number) => get<PayTo>("SELECT * FROM pay_to WHERE store_id=?", storeId);
+/** Short enough to recognise, not enough to copy. */
+export const payToShort = (p?: PayTo) => (!p ? "" : p.upi ? `UPI ${p.upi}, ${p.name}` : `Account ending ${p.account!.slice(-4)}, ${p.name}`);
+export function setPayTo(storeId: number, f: PayToInput) {
+  const name = String(f?.name ?? "").trim().slice(0, 60), upi = String(f?.upi ?? "").trim(), account = String(f?.account ?? "").replace(/\s/g, ""), ifsc = String(f?.ifsc ?? "").trim().toUpperCase(), bank = f?.way === "bank";
+  if (name.length < 2) fail("Enter the name on the account.");
+  if (!bank && !upiOk(upi)) fail("Check the UPI ID. It looks like name@bank.");
+  if (bank && !/^\d{9,18}$/.test(account)) fail("Check the account number. It has 9 to 18 digits.");
+  if (bank && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) fail("Check the IFSC code. It has 11 letters and numbers, and the fifth is a zero.");
+  run("INSERT INTO pay_to(store_id,name,upi,account,ifsc,changes,at) VALUES(?,?,?,?,?,0,?) ON CONFLICT(store_id) DO UPDATE SET name=excluded.name,upi=excluded.upi,account=excluded.account,ifsc=excluded.ifsc,changes=changes+1,at=excluded.at", storeId, name, bank ? null : upi, bank ? account : null, bank ? ifsc : null, Date.now());
+}
+/** New details deserve a phone call first: someone else may have changed them. */
+export const justChanged = (p?: PayTo) => !!p && p.changes > 0 && Date.now() - p.at < 7 * 864e5;
+/** The delivered orders inside one payout, or the ones still waiting for it. */
+export const ordersIn = (storeId: number, payoutId: number | null) => all<{ code: string; amount: number; at: number }>("SELECT o.code,x.subtotal amount,o.delivered_at at FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE x.store_id=? AND o.status='delivered' AND x.status='picked' AND x.payout_id IS ? ORDER BY o.delivered_at DESC LIMIT 200", storeId, payoutId);
 
 /* ---------- cash with Runners ---------- */
 export function cashWith(runnerId: number | null = null) {

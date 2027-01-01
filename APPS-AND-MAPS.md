@@ -114,6 +114,7 @@ Nothing is used for advertising or tracking, and nothing is sold. Data is encryp
 | Exact location | Yes, only when asked for | Yes, on trips, also in the background | Find the Corner and door; show the Runner |
 | Order history | Yes, linked | No | Orders and swaps |
 | Messages to shops | Yes, linked | Yes | Support |
+| Payment details (UPI ID or bank account) | No | Yes, entered by the shop | Daily payouts |
 | Photos | No | Yes, chosen by the shop | Product pictures |
 | Device alert ID | Yes, linked | Yes | Alerts |
 

@@ -47,3 +47,16 @@ test("every shelf comes up once in the endless feed", () => {
   for (const t of H.TABS) assert.ok(D.onSale(1).some((p) => H.inTab(t, p)), t.key);
   for (const p of D.onSale(1)) assert.ok(H.TABS.slice(1).some((t) => H.inTab(t, p)), p.name);
 });
+
+test("a shop adds, corrects and removes its own product, and nobody else's", async () => {
+  const { priceBag } = await import("../lib/orders.ts"), shop = get("SELECT id,corner_id c FROM stores WHERE slug='fresh-basket'"), other = get("SELECT id FROM stores WHERE slug='green-cart'").id;
+  const f = { name: "  Mango   Pickle ", unit: "500 g", mrp: 200, price: 180, in_stock: true }, id = R.putProduct(shop.id, f), row = () => get("SELECT * FROM products WHERE id=?", id);
+  assert.deepEqual([row().name, row().sub, row().store_id], ["Mango Pickle", "More", shop.id]);
+  assert.throws(() => R.putProduct(shop.id, f), /already/); assert.throws(() => R.putProduct(shop.id, { ...f, unit: "1 kg", price: 201 }), /MRP/);
+  assert.throws(() => R.putProduct(shop.id, { id, price: 210, in_stock: true }), /Press Edit/);
+  R.putProduct(shop.id, { ...f, id, mrp: 250, price: 210, name: "Lime Pickle" }); assert.deepEqual([row().name, row().mrp, row().price], ["Lime Pickle", 250, 210]);
+  assert.throws(() => R.putProduct(other, { ...f, id }), /not found/); assert.throws(() => R.dropProduct(other, id), /not found/);
+  assert.equal(priceBag(shop.c, { [id]: 1 }).lines.length, 1); R.dropProduct(shop.id, id);
+  assert.equal(priceBag(shop.c, { [id]: 1 }).lines.length, 0); assert.equal(D.rowsOfStore(shop.id).some((p) => p.id === id), false);
+  assert.ok(R.putProduct(shop.id, { ...f, name: "Lime Pickle" }) > id, "a removed product's number is never reused");
+});

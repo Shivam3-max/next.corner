@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS runner_spots(runner_id INTEGER PRIMARY KEY REFERENCES
 CREATE TABLE IF NOT EXISTS trackers(token TEXT PRIMARY KEY, runner_id INTEGER REFERENCES runners(id), expires INTEGER);
 CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, app TEXT CHECK(app IN('shopper','partner')), customer TEXT, staff_id INTEGER, session TEXT, seen INTEGER);
 CREATE TABLE IF NOT EXISTS accounts(phone TEXT PRIMARY KEY, customer TEXT UNIQUE, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS pay_to(store_id INTEGER PRIMARY KEY REFERENCES stores(id), name TEXT, upi TEXT, account TEXT, ifsc TEXT, changes INTEGER DEFAULT 0, at INTEGER);
 CREATE TABLE IF NOT EXISTS links(device TEXT PRIMARY KEY, customer TEXT);
 `;
 

@@ -12,6 +12,7 @@ host's settings page. The exact names are in `.env.example`.
 2. The Runner shows a code made for that order, with the amount and order number filled in, or takes cash.
 3. Admin > Money splits the order. Each shop is owed the full price of its own items. The ₹20 delivery charge stays with NextCorner.
 4. You check each UPI payment against your bank statement, collect the Runner's cash, pay each shop, and record it.
+   Each shop adds its own UPI ID or bank account under Earnings. Admin > Money > Pay shows a code with the exact amount. If details changed in the last 7 days, call the shop first.
 5. Each shop sees what is due, what was sent, and its fee receipts on its Earnings page.
 
 Nothing here sends money by itself. You make each transfer, then record it.
