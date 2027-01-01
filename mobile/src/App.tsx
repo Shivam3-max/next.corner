@@ -64,9 +64,10 @@ function Frame() {
         </View>
       ) : (
         <View style={[s.fill, { backgroundColor: look.base, paddingBottom: Platform.OS === "android" ? edge.bottom + keys : 0 }]}>
+          {/* decelerationRate must be a number: a word like "normal" closes the Android app at once. */}
           <WebView<object> key={round} ref={web} source={{ uri: round ? here.current : start }} style={{ flex: 1, backgroundColor: look.base }} applicationNameForUserAgent={AGENT}
             originWhitelist={["*"]} sharedCookiesEnabled domStorageEnabled setSupportMultipleWindows={false} allowsBackForwardNavigationGestures allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false}
-            pullToRefreshEnabled={!PARTNER} contentInsetAdjustmentBehavior="never" decelerationRate="normal" overScrollMode="never" textZoom={100} webviewDebuggingEnabled={__DEV__}
+            pullToRefreshEnabled={!PARTNER} contentInsetAdjustmentBehavior="never" decelerationRate={Platform.OS === "ios" ? 0.998 : undefined} overScrollMode="never" textZoom={100} webviewDebuggingEnabled={__DEV__}
             onMessage={heard}
             onShouldStartLoadWithRequest={(r) => {
               if (/^(about|blob|data):/.test(r.url) || r.isTopFrame === false) return true;
