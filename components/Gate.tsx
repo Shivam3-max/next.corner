@@ -27,7 +27,7 @@ export default function Gate({ onDone, autoFocus }: { onDone?: () => void; autoF
     <div className="gate">
       <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) go({ q }); else setErr("Type your sector or pin code."); }}>
         <Icon n="pin" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sector or pin code" aria-label="Sector or pin code" autoFocus={autoFocus} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sector or pin" aria-label="Sector or pin code" autoFocus={autoFocus} />
         <button className="btn" disabled={!!busy}>{busy === "q" ? "Finding…" : "Find my Corner"}</button>
       </form>
       <button className="gps" onClick={gps} disabled={!!busy}><Icon n="target" s={18} />{busy === "gps" ? "Checking your location…" : "Use my current location"}</button>
