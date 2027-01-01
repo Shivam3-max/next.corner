@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { checkPass, get } from "./db";
 import { settings, upiOk } from "./settings";
-import { otpRequired, razorpayOn } from "./services";
+import { otpRequired, razorpayLive } from "./services";
 const n = (sql: string) => get<{ n: number }>(sql)!.n;
 /** What still stands between this server and real shoppers. "must" items should all be done first. */
 export function readyList() {
@@ -16,7 +16,7 @@ export function readyList() {
     { ok: process.env.NODE_ENV === "production", must: true, t: "Running on the live server", d: "This is the test version on a computer" },
     { ok: n("SELECT count(*) n FROM corners WHERE status='live'") > 0, must: true, t: "One open Corner", d: "Needs at least one shop and one Runner" },
     { ok: fresh, must: true, t: "Daily backup", d: "No backup from the last two days was found" },
-    { ok: otpRequired(), must: false, t: "Mobile number check", d: "Stops fake orders. Needs MSG91 keys" },
-    { ok: razorpayOn(), must: false, t: "Online payment", d: "Cash and your scanner work without it" },
+    { ok: otpRequired(), must: true, t: "Mobile number check", d: "Stops fake orders. Needs MSG91 keys" },
+    { ok: razorpayLive(), must: false, t: "Online payment, with live keys", d: "Cash and your scanner work without it" },
   ];
 }

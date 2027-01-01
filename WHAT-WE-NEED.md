@@ -27,15 +27,16 @@ Nothing here sends money by itself. You make each transfer, then record it.
 | # | What | Who | Detail |
 |---|---|---|---|
 | 1 | CA check | You | Ask the questions below before collecting money for other shops |
-| 2 | UPI ID | You | Enter it in Admin > Settings, then scan the ₹1 test code. Use a **business** UPI ID: some UPI apps block codes with a preset amount on personal IDs |
-| 3 | Business name, address, support number, email | You | Same page. Receipts and the contact page use them |
-| 4 | Hosting | Developer | One small server **with its own disk**, Node 22.13 or newer, HTTPS. Vercel alone will not keep this database |
-| 5 | Domain | You | `nextcorner.in` showed no registration on 1 January |
-| 6 | Trademark check | You | Ask an agent to search "NextCorner" for apps, retail and delivery |
-| 7 | FSSAI licence | You | Platforms listing food need their own central licence. Food shops must each give a valid number |
-| 8 | Lawyer check | You | The drafts at `/help/terms`, `/help/privacy` and `/help/refunds`, and the brand photos we show |
-| 9 | One Runner | You | Name, licence, vehicle papers, insurance, and who employs them |
-| 10 | First shops | You | At least one shop and one Runner opens a Corner. Aim for 8 or more before telling shoppers |
+| 2 | OTP | You | Phone codes stop fake orders. Apply through MSG91 and DLT, see `onboarding/RAZORPAY-AND-OTP.md` |
+| 3 | UPI ID | You | Enter it in Admin > Settings, then scan the ₹1 test code. Use a **business** UPI ID: some UPI apps block codes with a preset amount on personal IDs |
+| 4 | Business name, address, support number, email | You | Same page. Receipts and the contact page use them |
+| 5 | Hosting | Developer | One small server **with its own disk**, Node 22.13 or newer, HTTPS. Vercel alone will not keep this database |
+| 6 | Domain | You | `nextcorner.in` showed no registration on 1 January |
+| 7 | Trademark check | You | Ask an agent to search "NextCorner" for apps, retail and delivery |
+| 8 | FSSAI licence | You | Platforms listing food need their own central licence. Food shops must each give a valid number |
+| 9 | Lawyer check | You | The drafts at `/help/terms`, `/help/privacy` and `/help/refunds`, and the brand photos we show |
+| 10 | One Runner | You | Name, licence, vehicle papers, insurance, and who employs them |
+| 11 | First shops | You | At least one shop and one Runner opens a Corner. Aim for 8 or more before telling shoppers |
 
 ## Questions for your CA
 
@@ -50,11 +51,12 @@ Nothing here sends money by itself. You make each transfer, then record it.
 | Service | What it adds | Settings it fills | Cost |
 |---|---|---|---|
 | MSG91 | Confirms mobile numbers, which stops most fake orders | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | About ₹0.15 to ₹0.25 per SMS, plus about ₹5,900 once for DLT |
-| Razorpay | Card, UPI and net banking on the order page, confirmed by itself | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | 2% listed for the gateway |
+| Razorpay | Shops pay ₹1,999 online and open by themselves. Customer orders later, with `RAZORPAY_SHOPPERS=1` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | 2% listed for the gateway |
 | WhatsApp Cloud API | New-order alert on the shop's WhatsApp | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | About ₹0.12 to ₹0.13 per message, plus GST |
 | Google Maps | Finds a Corner from any typed address | `GOOGLE_MAPS_SERVER_KEY` | 70,000 free requests a month in India pricing |
 
-Each one waits on an outside approval, so apply early. Start with MSG91 and Razorpay.
+Each one waits on an outside approval, so apply early. Start with MSG91 and Razorpay: papers, text to paste and steps
+are in [onboarding/RAZORPAY-AND-OTP.md](onboarding/RAZORPAY-AND-OTP.md).
 
 **Razorpay:** start with test keys. Turn on automatic capture, and add a webhook for `payment.captured` at
 `https://YOUR-DOMAIN/api/razorpay`. Shoppers can pay once the Runner has every bag, because that is when the bill stops

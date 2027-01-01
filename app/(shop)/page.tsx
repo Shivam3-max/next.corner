@@ -46,7 +46,9 @@ const ready = (items: Product[]) => { const have = new Set(items.map((p) => p.ar
 
 async function Home({ c, aisle }: { c: Corner; aisle?: string }) {
   const t = TABS.find((x) => x.key === aisle) ?? TABS[0], items = onSale(c.id), can = ready(items), photo = (p: Product) => p.art !== "box" || !!p.photo;
-  const mine = blocks(items.filter((p) => inTab(t, p) && photo(p))), stage = { ...t, pics: can(t.pics) };
+  const mine = blocks(items.filter((p) => inTab(t, p) && photo(p))), pics = can(t.pics);
+  // Never headline something no shop here has listed.
+  const stage = pics.length ? { ...t, pics } : { ...t, pics: mine.slice(0, 3).map((b) => b.items[0].art), title: key0(t), text: "Everything here is from a shop in your Corner, ready to deliver." };
   const posters = BANNERS.map((b) => ({ ...b, pics: can(b.pics) })).filter((b) => b.pics.length >= 3);
   const best = [...mine].sort((a, b) => b.best - a.best), key = t.key;
   if (key !== "all") {
@@ -84,6 +86,7 @@ async function Home({ c, aisle }: { c: Corner; aisle?: string }) {
       <Feed tab="all" /></>
   );
 }
+const key0 = (t: Tab) => (t.key === "all" ? "Your corner shops, in minutes." : t.label);
 const colorOf = (cat: string) => CATEGORIES.find((k) => k.key === cat)?.color ?? "#2b3ff2";
 const mix = (l: Product[][]) => { const out: Product[] = []; for (let i = 0; i < 4; i++) for (const x of l) if (x[i]) out.push(x[i]); return out; };
 const Tile = ({ label, href, pics, color }: { label: string; href: string; pics: string[]; color: string }) => <Link href={href} className="tile" style={{ "--c": color } as React.CSSProperties}><Duo pics={pics} /><b>{label}</b></Link>;

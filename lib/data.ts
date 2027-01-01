@@ -2,8 +2,10 @@ import { all, get } from "./db";
 import { CLOSED, PRODUCT_SQL } from "./orders";
 import type { Product, Store } from "./types";
 const SELLABLE = `(p.in_stock=0 OR ${CLOSED})`;
-export const storesIn = (c: number) => all<Store & { items: number }>(`SELECT s.id,s.corner_id,s.slug,s.name,s.cat,s.tagline,s.color,s.photo,${CLOSED} paused,(SELECT count(*) FROM products p WHERE p.store_id=s.id) items FROM stores s WHERE corner_id=? ORDER BY s.id`, c);
-export const byCategory = (c: number, cat: string) => sizes(all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.cat=? ORDER BY ${SELLABLE},p.id`, c, cat));
+/** Shoppers only see shops that have joined (paid once) and listed something, and only what those shops listed. */
+const JOINED = "EXISTS(SELECT 1 FROM store_fees WHERE store_id=s.id AND voided_at IS NULL)";
+export const storesIn = (c: number) => all<Store & { items: number }>(`SELECT s.id,s.corner_id,s.slug,s.name,s.cat,s.tagline,s.color,s.photo,${CLOSED} paused,(SELECT count(*) FROM products p WHERE p.store_id=s.id) items FROM stores s WHERE corner_id=? AND ${JOINED} AND EXISTS(SELECT 1 FROM products WHERE store_id=s.id) ORDER BY s.id`, c);
+export const byCategory = (c: number, cat: string) => sizes(all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND ${JOINED} AND p.cat=? ORDER BY ${SELLABLE},p.id`, c, cat));
 export const rowsOfStore = (id: number) => all<Product>(`${PRODUCT_SQL} WHERE p.store_id=? ORDER BY p.id`, id);
 export const byStore = (id: number) => sizes(all<Product>(`${PRODUCT_SQL} WHERE p.store_id=? ORDER BY ${SELLABLE},p.id`, id));
 /** Everything a shopper can buy right now, each item once, cheapest store first. */
@@ -21,10 +23,10 @@ export function sizes(rows: Product[]): Product[] {
   for (const p of rows) { const k = p.store_id + "|" + p.name.toLowerCase(); by.get(k)?.push(p) ?? by.set(k, [p]); }
   return [...by.values()].map((l) => (l.length > 1 ? { ...l[0], options: l } : l[0]));
 }
-export const product = (c: number, id: number) => get<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id=?`, c, id);
+export const product = (c: number, id: number) => get<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND ${JOINED} AND p.id=?`, c, id);
 export const byIds = (c: number, ids: number[]) => {
   if (!ids.length) return [];
-  const rows = all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id IN (${ids.map(() => "?").join(",")})`, c, ...ids);
+  const rows = all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND ${JOINED} AND p.id IN (${ids.map(() => "?").join(",")})`, c, ...ids);
   return ids.map((i) => rows.find((r) => r.id === i)).filter((x): x is Product => !!x);
 };
 /** What this shopper has bought before, most often first. */
@@ -34,5 +36,5 @@ export function search(c: number, q: string) {
   if (!words.length) return [];
   const like = words.map((w) => "%" + w.replace(/[%_\\]/g, "\\$&") + "%");
   const cond = words.map(() => "replace(lower(p.name||' '||p.words||' '||p.sub||' '||s.name),'''','') LIKE ? ESCAPE '\\'").join(" AND ");
-  return sizes(all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND ${cond} ORDER BY ${SELLABLE}, lower(p.name) LIKE ? ESCAPE '\\' DESC, p.id LIMIT 120`, c, ...like.map((l) => l.replace(/'/g, "")), like[0].slice(1)));
+  return sizes(all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND ${JOINED} AND ${cond} ORDER BY ${SELLABLE}, lower(p.name) LIKE ? ESCAPE '\\' DESC, p.id LIMIT 120`, c, ...like.map((l) => l.replace(/'/g, "")), like[0].slice(1)));
 }

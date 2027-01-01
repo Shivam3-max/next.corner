@@ -5,7 +5,8 @@ import { CancelButton, SwapButton } from "@/components/OrderBits";
 import Refresh from "@/components/Refresh";
 import PayOnline from "@/components/PayOnline";
 import Qr from "@/components/Qr";
-import { razorpayOn } from "@/lib/services";
+import { finishPay, startPay } from "@/lib/actions";
+import { payOrdersOnline } from "@/lib/services";
 import { settings, upiLink } from "@/lib/settings";
 import { LIVE_SLOT, rupees } from "@/lib/config";
 import { all, get } from "@/lib/db";
@@ -31,7 +32,7 @@ export default async function Page({ params }: { params: Promise<{ code: string 
           {p.items.map((i) => <div className={"bagline" + (i.ok && p.status !== "rejected" ? "" : " gone")} key={i.id}><span className="thumb"><Pic p={i} /></span><span className="grow"><b>{i.name}</b><small>{i.qty} × {i.unit}{i.ok && p.status !== "rejected" ? "" : " · not available, not charged"}</small></span>
             {canSwap && i.ok === 1 && p.status !== "rejected" ? <SwapButton itemId={i.id} status={swaps.get(i.id)} /> : <b>{rupees(i.price * i.qty)}</b>}</div>)}</section>)}</div>
       <aside>{active && <section className="card codebox"><small>Your delivery code</small><b>{o.otp}</b><p>Read it to your Runner only when your order is in your hands.</p></section>}
-        <section className="card"><h2>Bill</h2><dl><div><dt>Items</dt><dd>{rupees(o.subtotal)}</dd></div><div><dt>Delivery</dt><dd>{o.fee ? rupees(o.fee) : "Free"}</dd></div><div className="sum"><dt>{o.paid_at ? "Paid" : "To pay"}</dt><dd>{rupees(o.total)}</dd></div></dl><p className="mute">{o.paid_how ? { cash: "Paid in cash", upi: "Paid by UPI", razorpay: "Paid online" }[o.paid_how] : `${o.pay === "cash" ? "Cash" : "UPI"} at your door`}</p>{o.refund_due > 0 && <p className="note">{rupees(o.refund_due)} {o.refunded_at ? "has been sent back to you." : "will be sent back to you."}</p>}{paynow && razorpayOn() && <PayOnline code={o.code} name={o.name} phone={o.phone} label={`Pay ${rupees(o.total)} online`} />}</section>
+        <section className="card"><h2>Bill</h2><dl><div><dt>Items</dt><dd>{rupees(o.subtotal)}</dd></div><div><dt>Delivery</dt><dd>{rupees(o.fee)}</dd></div><div className="sum"><dt>{o.paid_at ? "Paid" : "To pay"}</dt><dd>{rupees(o.total)}</dd></div></dl><p className="mute">{o.paid_how ? { cash: "Paid in cash", upi: "Paid by UPI", razorpay: "Paid online" }[o.paid_how] : `${o.pay === "cash" ? "Cash" : "UPI"} at your door`}</p>{o.refund_due > 0 && <p className="note">{rupees(o.refund_due)} {o.refunded_at ? "has been sent back to you." : "will be sent back to you."}</p>}{paynow && payOrdersOnline() && <PayOnline about={"Order " + o.code} start={startPay.bind(null, o.code)} finish={finishPay.bind(null, o.code)} failed="Online payment didn't open. Pay your Runner instead." name={o.name} phone={o.phone} label={`Pay ${rupees(o.total)} online`} />}</section>
         {upi && <section className="card qrbox"><h2>Pay by UPI</h2><p className="mute">One payment covers every store in this order.</p><a className="btn wide phoneonly" href={upi}>Pay {rupees(o.total)} in a UPI app</a><Qr text={upi} label={`UPI code to pay ${rupees(o.total)}`} /><small>Paid? Show your Runner the success screen.</small></section>}
         <section className="card"><h2>Delivering to</h2><p>{o.name}<br />{o.address}</p>{o.note && <p className="mute">Note: {o.note}</p>}</section>
         {o.status === "placed" && <CancelButton code={o.code} />}</aside></div>

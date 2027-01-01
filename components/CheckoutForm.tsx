@@ -23,9 +23,12 @@ export default function CheckoutForm({ corner, city, slot, last, otp }: { corner
     e.preventDefault(); if (!q || busy) return; setErr(""); setBusy(true);
     try {
       if (!confirmed) {
-        const r = codeSent ? await confirmCode(f.phone, code) : await requestCode(f.phone);
-        if (!r.ok) { setErr(r.error); setBusy(false); return; }
-        if (!codeSent) { setSent(true); setBusy(false); return; }
+        if (codeSent) { const r = await confirmCode(f.phone, code); if (!r.ok) { setErr(r.error); setBusy(false); return; } }
+        else {
+          const r = await requestCode(f.phone);
+          if (!r.ok) { setErr(r.error); setBusy(false); return; }
+          if (!r.known) { setSent(true); setCode(""); setBusy(false); return; }
+        }
         setConfirmed(true);
       }
       const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total });
@@ -34,13 +37,19 @@ export default function CheckoutForm({ corner, city, slot, last, otp }: { corner
     } catch { setErr("Something went wrong. Your order was not confirmed. Check Orders before trying again."); }
     setBusy(false);
   }
+  async function resend() {
+    setBusy(true); setErr(""); setCode("");
+    try { const r = await requestCode(f.phone); if (!r.ok) setErr(r.error); } catch { setErr("No connection. Try again."); }
+    setBusy(false);
+  }
   return (
     <form className="checkout" onSubmit={submit}>
       <div><h1 className="h1">Checkout</h1>
         <section className="card"><h2>Where should we bring it?</h2><p className="mute">{corner}, {city}</p>
           <label>House number and street<textarea required rows={2} value={f.address} onChange={up("address")} autoComplete="street-address" placeholder="House 1234, second floor, near the park" /></label>
           <div className="two"><label>Your name<input required value={f.name} onChange={up("name")} autoComplete="name" /></label><label>Mobile number<input required inputMode="tel" value={f.phone} onChange={(e) => { up("phone")(e); setSent(false); setConfirmed(!otp); }} autoComplete="tel-national" /></label></div>
-          {codeSent && !confirmed && <label>6-digit code sent to your phone<input required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>}
+          {codeSent && !confirmed && <label>6-digit code sent to your phone<input required inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
+          {codeSent && !confirmed && <button type="button" className="btn ghost sm" disabled={busy} onClick={resend}>Send a new code</button>}
           <label>Note for the Runner (optional)<input value={f.note} onChange={up("note")} maxLength={200} placeholder="Ring the bell twice" /></label></section>
         <section className="card"><h2>How will you pay?</h2><div className="pays">{[["upi", "UPI at the door", "One scan covers every store"], ["cash", "Cash at the door", "Keep change ready if you can"]].map(([v, t, d]) => <label key={v} className={f.pay === v ? "on" : ""}><input type="radio" name="pay" value={v} checked={f.pay === v} onChange={up("pay")} /><span><b>{t}</b><small>{d}</small></span></label>)}</div></section></div>
       <aside className="card"><h2>Your Bag</h2><p className="mute">{slot.live ? "Arrives in " : "Arrives "}{slot.label}</p>

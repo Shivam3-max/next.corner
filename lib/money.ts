@@ -80,15 +80,24 @@ export const paidUntil = (storeId: number) => get<{ e: number | null }>("SELECT 
 export function recordFee(storeId: number, method: string, ref: string, now = Date.now()) {
   if (method !== "cash" && method !== "online") fail("Choose cash or online.");
   if (method === "online" && ref.trim().length < 4) fail("Enter the payment reference number.");
-  return tx(() => {
-    if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");
-    if (method === "online" && get("SELECT 1 x FROM store_fees WHERE ref=? AND method='online' AND voided_at IS NULL", ref.trim())) fail("That reference number is already on another receipt.");
-    // Paying early, or within the five days the shop stays open, carries on from the old end date.
-    // Once the shop has closed, the new month starts today.
-    const end = paidUntil(storeId), starts = end && closesAt(end) > now ? end : dayStart(now);
-    return Number(run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,?,?,?,?,?,?)", storeId, RULES.storeFee, method, ref.trim().slice(0, 60), starts, addMonths(starts, RULES.storeFeeMonths), now).lastInsertRowid);
-  });
+  return tx(() => addFee(storeId, RULES.storeFee, method, ref, now));
 }
+function addFee(storeId: number, amount: number, method: string, ref: string, now = Date.now()) {
+  if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");
+  if (method === "online" && get("SELECT 1 x FROM store_fees WHERE ref=? AND method='online' AND voided_at IS NULL", ref.trim())) fail("That reference number is already on another receipt.");
+  // Paying early, or within the five days the shop stays open, carries on from the old end date.
+  // Once the shop has closed, the new month starts today.
+  const end = paidUntil(storeId), starts = end && closesAt(end) > now ? end : dayStart(now);
+  return Number(run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,?,?,?,?,?,?)", storeId, amount, method, ref.trim().slice(0, 60), starts, addMonths(starts, RULES.storeFeeMonths), now).lastInsertRowid);
+}
+/** A shop's fee paid through Razorpay. Safe to call twice, like markOnline: one payment makes one receipt. */
+export const openFeeOrder = (rzpOrder: string, storeId: number, rupees: number) => run("INSERT INTO fee_orders(rzp_order,store_id,rupees,created_at) VALUES(?,?,?,?)", rzpOrder, storeId, rupees, Date.now());
+export const markFeePaid = (rzpOrder: string, paymentId: string) => tx(() => {
+  const o = get<{ store_id: number; rupees: number; fee_id: number | null }>("SELECT * FROM fee_orders WHERE rzp_order=?", rzpOrder);
+  if (!o || o.fee_id) return !!o;
+  run("UPDATE fee_orders SET fee_id=? WHERE rzp_order=?", addFee(o.store_id, o.rupees, "online", paymentId), rzpOrder);
+  return true;
+});
 export const voidFee = (id: number) => tx(() => {
   const f = get<Fee>("SELECT * FROM store_fees WHERE id=? AND voided_at IS NULL", id);
   if (!f) return fail("Receipt not found.");

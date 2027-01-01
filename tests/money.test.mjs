@@ -80,12 +80,12 @@ test("shop fees run month to month", () => {
 });
 test("a new shop opens on its first payment, closes five days after its fee ends and reopens when it pays", async () => {
   const D = await import("../lib/data.ts"), day = 864e5, now = Date.now(), bag = { [pid("Test Rice")]: 1 };
-  const closed = () => [D.storesIn(1).find((s) => s.id === G).paused, O.priceBag(1, bag).lines[0].available, D.onSale(1).some((p) => p.store_id === G)];
+  const closed = () => [D.storesIn(1).find((s) => s.id === G)?.paused, O.priceBag(1, bag).lines[0].available, D.onSale(1).some((p) => p.store_id === G)];
   const ended = (ago) => { run("DELETE FROM store_fees WHERE store_id=?", G); run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,1999,'cash','',?,?,?)", G, now - ago - 30 * day, now - ago, now - ago - 30 * day); };
-  run("DELETE FROM store_fees WHERE store_id=?", G); assert.deepEqual(closed(), [1, false, false]); // never paid: stays closed
+  run("DELETE FROM store_fees WHERE store_id=?", G); assert.deepEqual(closed(), [undefined, false, false]); // never paid: shoppers don't see it
   assert.equal(M.feeState(M.paidUntil(G)).state, "never");
   const first = M.recordFee(G, "cash", ""); assert.deepEqual(closed(), [0, true, true]); // first payment opens it
-  M.voidFee(first); assert.deepEqual(closed(), [1, false, false]); // a cancelled receipt closes it again
+  M.voidFee(first); assert.deepEqual(closed(), [undefined, false, false]); // a cancelled receipt closes it again
   ended(5 * day - 6e4); assert.deepEqual(closed(), [0, true, true]); assert.equal(M.feeState(M.paidUntil(G)).state, "over");
   const old = M.paidUntil(G), early = M.recordFee(G, "cash", ""); assert.equal(get("SELECT starts s FROM store_fees WHERE id=?", early).s, old);
   const o = out(); // an order taken before the shop closes
@@ -102,6 +102,29 @@ test("the scanner carries the exact amount and order number", () => {
   for (const bad of ["abc", "a@b c", "x@y&am=1", "@bank"]) assert.equal(S.upiOk(bad), false);
   S.saveSettings({ upi: "shop.test@okbank", payee: "Test & Co" });
   assert.equal(S.upiLink(S.settings(), 270, "NC1001"), "upi://pay?pa=shop.test%40okbank&pn=Test%20%26%20Co&am=270.00&cu=INR&tn=NC1001");
+});
+test("shoppers see only what joined shops have listed", async () => {
+  const D = await import("../lib/data.ts"), C = await import("../lib/catalog.ts");
+  const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,paused) VALUES(1,'new-shop','New Shop','grocery','','#000',0)").lastInsertRowid);
+  const seen = () => [D.storesIn(1).some((s) => s.id === id), D.search(1, "Zebra Tea").length, D.byCategory(1, "grocery").some((p) => p.store_id === id)];
+  M.recordFee(id, "cash", ""); assert.deepEqual(seen(), [false, 0, false]); // paid, nothing listed
+  run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Tea','Zebra Tea','1 kg',90,80,'box','#000','')", id);
+  assert.deepEqual(seen(), [true, 1, true]);
+  run("DELETE FROM store_fees WHERE store_id=?", id); assert.deepEqual(seen(), [false, 0, false]); // listed, not paid
+  // a ready-made product no shop has listed stays hidden
+  const m = C.MASTER[0]; run("DELETE FROM products WHERE master_id=?", m.id); assert.equal(D.onSale(1).some((p) => p.master_id === m.id), false);
+});
+test("a shop fee paid through Razorpay makes one receipt and opens the shop", async () => {
+  run("DELETE FROM store_fees WHERE store_id=?", G); M.openFeeOrder("order_fee1", G, 1999);
+  const { POST } = await import("../app/api/razorpay/route.ts"), body = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { id: "pay_fee1", order_id: "order_fee1", amount: 199900 } } } });
+  const send = (secret) => POST(new Request("http://x/api/razorpay", { method: "POST", body, headers: { "x-razorpay-signature": createHmac("sha256", secret).update(body).digest("hex") } }));
+  process.env.RAZORPAY_WEBHOOK_SECRET = "right";
+  assert.equal((await send("wrong")).status, 401); assert.equal(M.feeState(M.paidUntil(G)).state, "never");
+  assert.equal((await send("right")).status, 200); await send("right"); assert.equal(M.markFeePaid("order_fee1", "pay_fee1"), true);
+  const l = M.feesOf(G); assert.equal(l.length, 1); assert.deepEqual([l[0].amount, l[0].method, l[0].ref], [1999, "online", "pay_fee1"]); assert.equal(M.feeState(M.paidUntil(G)).state, "ok");
+  assert.equal(M.markFeePaid("order_unknown", "p"), false); delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  process.env.RAZORPAY_KEY_ID = "rzp_test_x"; process.env.RAZORPAY_KEY_SECRET = "x";
+  assert.deepEqual([V.razorpayOn(), V.payOrdersOnline(), V.razorpayLive()], [true, false, false]); delete process.env.RAZORPAY_KEY_ID; delete process.env.RAZORPAY_KEY_SECRET;
 });
 test("Razorpay messages need the right signature", () => {
   const sig = createHmac("sha256", "s").update("body").digest("hex");

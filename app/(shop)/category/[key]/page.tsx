@@ -4,7 +4,7 @@ import Pic, { Duo } from "@/components/Pic";
 import Sort from "@/components/Sort";
 import ProductCard from "@/components/Product";
 import { CATEGORIES } from "@/lib/catalog";
-import { byCategory } from "@/lib/data";
+import { byCategory, onSale } from "@/lib/data";
 import { needCorner } from "@/lib/session";
 type P = { params: Promise<{ key: string }>; searchParams: Promise<{ sub?: string; sort?: string }> };
 export async function generateMetadata({ params }: P) { const { key } = await params; return { title: CATEGORIES.find((c) => c.key === key)?.name }; }
@@ -12,7 +12,7 @@ export default async function Page({ params, searchParams }: P) {
   const { key } = await params, { sub, sort } = await searchParams, c = await needCorner();
   const cat = CATEGORIES.find((x) => x.key === key);
   if (!cat) notFound();
-  const all = byCategory(c.id, key), subs = [...new Set(all.map((p) => p.sub))];
+  const have = new Set(onSale(c.id).map((p) => p.cat)), all = byCategory(c.id, key), subs = [...new Set(all.map((p) => p.sub))];
   let items = sub ? all.filter((p) => p.sub === sub) : all;
   if (sort === "low") items = [...items].sort((a, b) => a.price - b.price);
   if (sort === "high") items = [...items].sort((a, b) => b.price - a.price);
@@ -21,7 +21,7 @@ export default async function Page({ params, searchParams }: P) {
   const tone = { "--c": cat.color } as React.CSSProperties;
   return (
     <>
-      <nav className="chips" aria-label="Categories">{CATEGORIES.map((k) => <Link key={k.key} href={`/category/${k.key}`} className={k.key === key ? "on" : ""}>{k.short}</Link>)}</nav>
+      <nav className="chips" aria-label="Categories">{CATEGORIES.filter((k) => have.has(k.key) || k.key === key).map((k) => <Link key={k.key} href={`/category/${k.key}`} className={k.key === key ? "on" : ""}>{k.short}</Link>)}</nav>
       <div className="catpage" style={tone}>
         <aside aria-label="Filter"><Link href={link()} className={!sub ? "on" : ""}><span><Duo pics={cat.pics} /></span>All</Link>
           {subs.map((s) => <Link key={s} href={link(s)} className={s === sub ? "on" : ""}><span><Pic p={all.find((p) => p.sub === s)!} /></span>{s}</Link>)}</aside>

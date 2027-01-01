@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { randomInt } from "node:crypto";
 import { all, get, run, tx, checkPass, hashPass } from "./db";
 import { CATEGORIES } from "./catalog";
+import { RULES } from "./config";
 import * as O from "./orders";
 import * as M from "./money";
-import { alertStore, geocode, otpRequired, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
+import { alertStore, geocode, otpRequired, payOrdersOnline, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
 import { saveSettings, upiOk, type Settings } from "./settings";
 import { cookieOpts, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
 import { importSheet, type Preview } from "./sheet";
@@ -59,12 +60,16 @@ export async function quote(bag: Record<string, number>) {
   const c = await myCorner();
   return O.priceBag(c?.id ?? -1, bag && typeof bag === "object" ? bag : {});
 }
-export async function requestCode(phone: string): Promise<Result> {
-  if (!otpRequired()) return { ok: true };
+export async function requestCode(phone: string): Promise<Result & { known?: boolean }> {
+  if (!otpRequired()) return { ok: true, known: true };
   const p = cleanPhone(phone), me = await ensureShopper();
   if (!phoneOk(p)) return { ok: false, error: "Please enter a valid 10-digit mobile number." };
-  const key = "otp:" + p;
-  if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, Date.now() - 36e5)!.n >= 4) return { ok: false, error: "Too many codes requested. Try again in an hour." };
+  // A number confirmed on this phone before is not asked again.
+  if (get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", me, p)) return { ok: true, known: true };
+  const key = "otp:" + p, hour = Date.now() - 36e5;
+  // Every SMS costs money, so one busy hour can't run up an unlimited bill.
+  if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key LIKE 'otp:%' AND at>?", hour)!.n >= RULES.otpPerHour) return { ok: false, error: "We can't send codes right now. Please try again in an hour." };
+  if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, hour)!.n >= 4) return { ok: false, error: "Too many codes requested. Try again in an hour." };
   run("INSERT INTO attempts VALUES(?,?)", key, Date.now());
   const code = String(randomInt(100000, 1000000));
   if (!(await sendOtp(p, code))) return { ok: false, error: "We couldn't send the code. Please try again." };
@@ -337,7 +342,7 @@ const payable = async (code: string) => get<Order>("SELECT * FROM orders WHERE c
 /** Opens only once every bag is collected, because that is when the bill stops changing. */
 export async function startPay(code: string): Promise<PayStart> {
   const o = await payable(code);
-  if (!o || !razorpayOn()) return { ok: false, error: "Online payment is not available for this order." };
+  if (!o || !payOrdersOnline()) return { ok: false, error: "Online payment is not available for this order." };
   if (o.paid_at) return { ok: false, error: "This order is already paid." };
   if (o.status !== "on_the_way") return { ok: false, error: "You can pay once your Runner has every bag." };
   const id = o.rzp_order ?? await razorpayOrder(o.total, o.code);
@@ -345,10 +350,25 @@ export async function startPay(code: string): Promise<PayStart> {
   run("UPDATE orders SET rzp_order=? WHERE id=?", id, o.id);
   return { ok: true, key: process.env.RAZORPAY_KEY_ID!, order: id, paise: o.total * 100 };
 }
-export async function finishPay(code: string, paymentId: string, signature: string): Promise<Result> {
+export async function finishPay(code: string, _order: string, paymentId: string, signature: string): Promise<Result> {
   const o = await payable(code), pid = str(paymentId, 60);
   if (!o?.rzp_order || !razorpayOn() || !paymentSignatureOk(o.rzp_order, pid, str(signature, 200), process.env.RAZORPAY_KEY_SECRET!)) return { ok: false, error: "We couldn't confirm that payment. If money left your account, contact us before paying again." };
   M.markOnline(o.rzp_order, pid, null); revalidatePath("/orders", "layout"); return { ok: true };
+}
+
+/** A shop pays its own monthly fee. The receipt is made, and the shop opens, without anyone typing it in. */
+export async function startFee(): Promise<PayStart> {
+  const s = await needStaff("store");
+  if (!razorpayOn()) return { ok: false, error: "Online payment is not available yet." };
+  const id = await razorpayOrder(RULES.storeFee, `fee-${s.ref_id}-${Date.now()}`);
+  if (!id) return { ok: false, error: "We couldn't open online payment. Please try again." };
+  M.openFeeOrder(id, s.ref_id, RULES.storeFee);
+  return { ok: true, key: process.env.RAZORPAY_KEY_ID!, order: id, paise: RULES.storeFee * 100 };
+}
+export async function finishFee(orderId: string, paymentId: string, signature: string): Promise<Result> {
+  const s = await needStaff("store"), oid = str(orderId, 60), pid = str(paymentId, 60);
+  if (!razorpayOn() || !get("SELECT 1 x FROM fee_orders WHERE rzp_order=? AND store_id=?", oid, s.ref_id) || !paymentSignatureOk(oid, pid, str(signature, 200), process.env.RAZORPAY_KEY_SECRET!)) return { ok: false, error: "We couldn't confirm that payment. If money left your account, contact us before paying again." };
+  const r = await guard(() => M.markFeePaid(oid, pid)); revalidatePath("/store", "layout"); return r;
 }
 
 /* ---------- settings and logins ---------- */

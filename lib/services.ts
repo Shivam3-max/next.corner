@@ -5,11 +5,15 @@ const env = process.env;
 const on = (...k: string[]) => k.every((x) => !!env[x]);
 
 export const razorpayOn = () => on("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET");
+/** Shop fees are our own income. Shoppers' money belongs partly to the shops, so it has its own switch:
+    turn it on only when Razorpay has approved NextCorner for selling on behalf of shops. */
+export const payOrdersOnline = () => razorpayOn() && env.RAZORPAY_SHOPPERS === "1";
+export const razorpayLive = () => razorpayOn() && env.RAZORPAY_KEY_ID!.startsWith("rzp_live_") && on("RAZORPAY_WEBHOOK_SECRET");
 export const services = () => [
   { key: "maps", name: "Google Maps", does: "Finds a shopper's Corner from any typed address", ready: on("GOOGLE_MAPS_SERVER_KEY"), demo: "Sector, pin code and live location work without it" },
   { key: "otp", name: "MSG91 one-time codes", does: "Confirms mobile numbers before the first order", ready: on("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID"), demo: "Numbers are checked for format only" },
   { key: "whatsapp", name: "WhatsApp alerts", does: "Tells a store about a new order", ready: on("WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"), demo: "Stores see orders on their screen, with a sound" },
-  { key: "razorpay", name: "Razorpay payments", does: "Lets shoppers pay by card, UPI or net banking on the order page", ready: razorpayOn(), demo: "Cash or UPI to the Runner at the door" },
+  { key: "razorpay", name: "Razorpay payments", does: "Shops pay their monthly fee online. Shoppers can too, once switched on", ready: razorpayOn(), demo: "Cash, or UPI to your scanner" },
 ];
 
 const call = (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(6000), cache: "no-store" });
@@ -23,8 +27,12 @@ export async function geocode(text: string): Promise<{ lat: number; lng: number 
   } catch { return null; }
 }
 
-export const otpRequired = () => on("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID");
+const msg91 = () => on("MSG91_AUTH_KEY", "MSG91_OTP_TEMPLATE_ID");
+/** On a developer's computer, OTP_TEST=1 prints the code in the server window instead of sending an SMS. Never works live. */
+const otpTest = () => env.OTP_TEST === "1" && env.NODE_ENV !== "production";
+export const otpRequired = () => msg91() || otpTest();
 export async function sendOtp(phone: string, code: string) {
+  if (!msg91() && otpTest()) { console.log("Test code for this order:", code); return true; }
   const q = new URLSearchParams({ template_id: env.MSG91_OTP_TEMPLATE_ID!, mobile: "91" + phone, otp: code });
   try {
     const r = await call("https://control.msg91.com/api/v5/otp?" + q, { method: "POST", headers: { authkey: env.MSG91_AUTH_KEY! } });
