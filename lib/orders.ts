@@ -6,9 +6,9 @@ import type { Order, Part, Item, Product } from "./types";
 export class UserError extends Error {}
 const fail = (m: string): never => { throw new UserError(m); };
 
-/** 1 when shop "s" can't take new orders: it paused itself, or its fee ran out more than five days ago.
+/** 1 when shop "s" can't take new orders: it paused itself, has never paid, or its fee ran out more than five days ago.
     Worked out on every read, so a shop reopens the moment its payment is recorded. */
-export const CLOSED = `(s.paused=1 OR COALESCE((SELECT max(ends) FROM store_fees WHERE store_id=s.id AND voided_at IS NULL)<=unixepoch()*1000-${RULES.feeGraceDays * 864e5},0))`;
+export const CLOSED = `(s.paused=1 OR COALESCE((SELECT max(ends) FROM store_fees WHERE store_id=s.id AND voided_at IS NULL),0)<=unixepoch()*1000-${RULES.feeGraceDays * 864e5})`;
 export const PRODUCT_SQL = `SELECT p.id,p.store_id,p.cat,p.sub,p.name,p.unit,p.mrp,p.price,p.art,p.color,p.photo,p.in_stock,p.master_id,
   s.name store_name,s.slug store_slug,${CLOSED} paused FROM products p JOIN stores s ON s.id=p.store_id`;
 

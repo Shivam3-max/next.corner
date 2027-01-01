@@ -68,19 +68,24 @@ test("money paid twice or on a cancelled order is marked for refund", () => {
 test("shop fees run month to month", () => {
   const ist = (s) => Date.parse(s + "T00:00:00+05:30"), now = Date.parse("2027-01-31T15:00:00+05:30");
   assert.equal(M.feeState(null).state, "never");
+  run("DELETE FROM store_fees WHERE store_id=?", T);
   const a = M.recordFee(T, "cash", "", now), f = get("SELECT * FROM store_fees WHERE id=?", a);
   assert.equal(f.amount, 1999); assert.equal(f.starts, ist("2027-01-31")); assert.equal(f.ends, ist("2027-02-28"));
   const b = M.recordFee(T, "online", "UTR12345", now); assert.equal(get("SELECT * FROM store_fees WHERE id=?", b).starts, ist("2027-02-28"));
   assert.throws(() => M.recordFee(G, "online", "UTR12345", now), /already on another/); assert.throws(() => M.recordFee(G, "online", "", now), /reference/);
   assert.throws(() => M.voidFee(a), /newer receipt/); M.voidFee(b); assert.equal(M.paidUntil(T), ist("2027-02-28"));
   assert.equal(M.feeState(ist("2027-02-28"), ist("2027-02-25")).state, "soon"); assert.equal(M.feeState(ist("2027-02-28"), ist("2027-03-01")).state, "over");
+  run("UPDATE store_fees SET ends=?,voided_at=NULL WHERE store_id=?", Date.now() + 365 * 864e5, T); // keep the shop open for later tests
   assert.equal(M.addMonths(ist("2026-12-15"), 1), ist("2027-01-15"));
 });
-test("a shop closes five days after its fee ends and reopens when it pays", async () => {
+test("a new shop opens on its first payment, closes five days after its fee ends and reopens when it pays", async () => {
   const D = await import("../lib/data.ts"), day = 864e5, now = Date.now(), bag = { [pid("Test Rice")]: 1 };
   const closed = () => [D.storesIn(1).find((s) => s.id === G).paused, O.priceBag(1, bag).lines[0].available, D.onSale(1).some((p) => p.store_id === G)];
   const ended = (ago) => { run("DELETE FROM store_fees WHERE store_id=?", G); run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,1999,'cash','',?,?,?)", G, now - ago - 30 * day, now - ago, now - ago - 30 * day); };
-  assert.deepEqual(closed(), [0, true, true]); // never paid: not closed by this rule
+  run("DELETE FROM store_fees WHERE store_id=?", G); assert.deepEqual(closed(), [1, false, false]); // never paid: stays closed
+  assert.equal(M.feeState(M.paidUntil(G)).state, "never");
+  const first = M.recordFee(G, "cash", ""); assert.deepEqual(closed(), [0, true, true]); // first payment opens it
+  M.voidFee(first); assert.deepEqual(closed(), [1, false, false]); // a cancelled receipt closes it again
   ended(5 * day - 6e4); assert.deepEqual(closed(), [0, true, true]); assert.equal(M.feeState(M.paidUntil(G)).state, "over");
   const old = M.paidUntil(G), early = M.recordFee(G, "cash", ""); assert.equal(get("SELECT starts s FROM store_fees WHERE id=?", early).s, old);
   const o = out(); // an order taken before the shop closes

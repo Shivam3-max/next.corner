@@ -11,7 +11,7 @@ import { partsOf } from "@/lib/orders";
 import { needStaff } from "@/lib/session";
 type Row = { id: number; order_id: number; code: string; name: string; created_at: number; slot: string; ostatus: string };
 export default async function Page() {
-  const s = await needStaff("store"), st = get<{ paused: number }>("SELECT paused FROM stores WHERE id=?", s.ref_id)!, fee = feeState(paidUntil(s.ref_id)), unpaid = fee.state === "closed";
+  const s = await needStaff("store"), st = get<{ paused: number }>("SELECT paused FROM stores WHERE id=?", s.ref_id)!, fee = feeState(paidUntil(s.ref_id)), unpaid = fee.state === "closed" || fee.state === "never";
   // Stores see the shopper's first name only. Address and phone are for the Runner.
   const rows = all<Row>("SELECT x.id,x.order_id,o.code,o.name,o.created_at,o.slot,o.status ostatus FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE x.store_id=? AND x.status IN('new','accepted','ready') AND o.status NOT IN('cancelled','delivered') ORDER BY o.id", s.ref_id);
   const orders = rows.map((r) => ({ ...r, part: partsOf(r.order_id, s.ref_id)[0] })), fresh = orders.filter((o) => o.part.status === "new").length;
@@ -20,9 +20,10 @@ export default async function Page() {
       {o.part.items.map((i) => <div className={"jobline" + (i.ok ? "" : " gone")} key={i.id}><b className="qty">{i.qty}</b><span className="grow">{i.name}<small>{i.unit}{i.ok ? "" : " · marked out of stock"}</small></span>{i.ok === 1 && o.part.status !== "ready" && <Act kind="ghost sm" confirm="Out of stock?" run={markUnavailable.bind(null, i.id)}>Not available</Act>}</div>)}
       <div className="jobfoot"><b>{rupees(o.part.subtotal)}</b><small>{o.slot}</small>{o.part.status === "new" && <><Act kind="ghost" confirm="Reject this order?" run={stepOrder.bind(null, o.part.id, "rejected")}>Reject</Act><Act run={stepOrder.bind(null, o.part.id, "accepted")}>Accept</Act></>}{o.part.status === "accepted" && <Act run={stepOrder.bind(null, o.part.id, "ready")}>Packed and ready</Act>}{o.part.status === "ready" && <small>Give this bag to the Runner</small>}</div></article>); };
   return <><Refresh every={4000} /><div className="shead"><h1>Orders</h1><div className="deskbtns"><Alarm fresh={fresh} />{!unpaid && <Act kind={st.paused ? "" : "ghost"} run={setPaused.bind(null, !st.paused)}>{st.paused ? "Open the store" : "Pause the store"}</Act>}</div></div>
-    {unpaid && <p className="note warn">Your shop is closed to new orders because the shop fee is unpaid. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)} to reopen</Link>. Finish any orders below as usual.</p>}
+    {fee.state === "never" && <p className="note warn">Your shop opens after your first payment. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link>, and add your products while you wait.</p>}
+    {fee.state === "closed" && <p className="note warn">Your shop is closed to new orders because the shop fee is unpaid. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)} to reopen</Link>. Finish any orders below as usual.</p>}
     {fee.state === "over" && <p className="note warn">Your shop fee has ended. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link> before {day(closesAt(fee.ends!))} to keep taking orders.</p>}
     {fee.state === "soon" && <p className="note">Your shop fee ends on {day(fee.ends! - 1)}. <Link href="/store/earnings">Pay for the next month</Link></p>}
-    {!unpaid && st.paused === 1 && <p className="note warn">Your store is closed. Shoppers can see it but can&apos;t order.</p>}
+    {!unpaid && st.paused === 1 && <p className="note warn">Your store is closed. Shoppers can see it but can&apos;t order. Press Open the store when you are ready.</p>}
     <div className="lanes">{([["New", "new"], ["Packing", "accepted"], ["Ready for the Runner", "ready"]] as const).map(([t, k]) => { const l = orders.filter((o) => o.part.status === k); return <section key={k}><h2>{t}<span>{l.length}</span></h2>{l.length ? l.map(card) : <p className="lane0">{k === "new" ? "New orders appear here with a sound." : "Nothing here."}</p>}</section>; })}</div></>;
 }

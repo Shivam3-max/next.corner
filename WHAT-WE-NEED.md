@@ -18,7 +18,7 @@ Nothing here sends money by itself. You make each transfer, then record it.
 
 ## Prices
 
-- Shop: **₹1,999 flat every month**, nothing per order. Five days after the fee ends, the shop closes to new orders until it pays.
+- Shop: **₹1,999 flat every month**, nothing per order. A new shop opens only after its first payment. Five days after the fee ends, the shop closes to new orders until it pays.
 - Shops are paid **every day**, the full price of their delivered items.
 - Shopper: item prices plus **₹20 delivery on every order**. Minimum Bag ₹99.
 

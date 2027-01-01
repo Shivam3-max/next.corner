@@ -70,10 +70,13 @@ function seed(d: DatabaseSync) {
   const store = d.prepare("INSERT INTO stores(corner_id,slug,name,cat,tagline,color) VALUES(?,?,?,?,?,?)");
   const spot = d.prepare("INSERT INTO spots(corner_id,cat,store_id) VALUES(?,?,?)");
   const prod = d.prepare("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words,master_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+  // Made-up shops start with a paid year, because a shop that has never paid stays closed.
+  const now = Date.now(), fee = d.prepare("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,1999,'cash','Demo',?,?,?)");
   for (const s of STORES) {
     const id = Number(store.run(live, s.slug, s.name, s.cat, s.tagline, s.color).lastInsertRowid);
     spot.run(live, s.cat, id);
     staff.run("store", id, s.slug, pass.store);
+    fee.run(id, now, now + 365 * 864e5, now);
     for (const m of MASTER) if (m.store === s.slug) prod.run(id, m.cat, m.sub, m.name, m.unit, m.mrp, m.price, m.pic, CATEGORIES.find((c) => c.key === m.cat)!.color, m.words, m.id);
   }
   for (const c of CATEGORIES) spot.run(soon, c.key, null);
