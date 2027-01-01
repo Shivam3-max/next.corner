@@ -4,6 +4,7 @@ import Feed from "@/components/Feed";
 import Gate from "@/components/Gate";
 import Icon from "@/components/Icons";
 import Logo from "@/components/Logo";
+import Policies from "@/components/Policies";
 import { Duo, Scene } from "@/components/Pic";
 import ProductCard from "@/components/Product";
 import StoreCard from "@/components/StoreCard";
@@ -28,6 +29,7 @@ function Welcome() {
         <div><b>Fill one Bag</b><p>Mix items from any of them. You see which shop each item comes from.</p></div>
         <div><b>Meet your Runner</b><p>One person collects everything and brings it to your door.</p></div>
       </section>
+      <footer className="foot"><div className="wrap"><Logo /><nav><Policies /></nav></div></footer>
     </div>
   );
 }

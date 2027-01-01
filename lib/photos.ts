@@ -3,8 +3,9 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { UserError } from "./orders";
+import { PHOTOS } from "./paths.mjs";
 
-const DIR = process.env.PHOTO_DIR || join(process.cwd(), "data", "photos");
+const DIR = PHOTOS;
 const NAME = /^[a-f0-9]{24}\.webp$/;
 
 /** Re-draws every upload as a clean WebP. This removes location data and rejects anything that isn't a picture. */

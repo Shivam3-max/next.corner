@@ -30,8 +30,8 @@ Nothing here sends money by itself. You make each transfer, then record it.
 | 2 | OTP | You | Phone codes stop fake orders. Apply through MSG91 and DLT, see `onboarding/RAZORPAY-AND-OTP.md` |
 | 3 | UPI ID | You | Enter it in Admin > Settings, then scan the ₹1 test code. Use a **business** UPI ID: some UPI apps block codes with a preset amount on personal IDs |
 | 4 | Business name, address, support number, email | You | Same page. Receipts and the contact page use them |
-| 5 | Hosting | Developer | One small server **with its own disk**, Node 22.13 or newer, HTTPS. Vercel alone will not keep this database |
-| 6 | Domain | You | `nextcorner.in` showed no registration on 1 January |
+| 5 | Hosting | You and Claude | Hostinger Node.js app. Steps are below |
+| 6 | Domain | You | `nextcorner.in` was registered through Hostinger on 1 January 2027. Confirm it is in your account |
 | 7 | Trademark check | You | Ask an agent to search "NextCorner" for apps, retail and delivery |
 | 8 | FSSAI licence | You | Platforms listing food need their own central licence. Food shops must each give a valid number |
 | 9 | Lawyer check | You | The drafts at `/help/terms`, `/help/privacy` and `/help/refunds`, and the brand photos we show |
@@ -65,19 +65,25 @@ changing. The code is checked with made-up messages only. It has **not** run aga
 **Splitting automatically (Razorpay Route):** Razorpay's FAQ says accounts can be refused below a minimum turnover.
 Until you qualify, pay shops yourself from Admin > Money.
 
-## Putting it on a server (developer)
+## Putting it live on Hostinger
 
-```bash
-npm ci && npm run build
-```
-Set before the first start: `DEMO_ADMIN_PASSCODE` (the first admin passcode; change it after signing in), `DATABASE_FILE`, `PHOTO_DIR` and `BACKUP_DIR` on the
-permanent disk. Leave `DEMO_SHOPS` unset, so the site starts with no made-up shops. Then:
-```bash
-npm start
-```
-- Run one copy only. SQLite and several servers don't mix.
-- Put it behind HTTPS. Sign-in cookies are not sent without it.
-- Run `npm run backup` once a day. Copy the backup folder to another machine, and practise restoring it once.
+nextcorner.in was registered through Hostinger on 1 January 2027. In Hostinger's panel:
+
+1. Websites > Add website > **Node.js web app** > import from GitHub > `next.corner`, branch `main`.
+2. Framework Next.js, Node **24** (22.13 is the oldest that works). Build command `npm run build`, start command `npm start`.
+3. Add one environment variable before the first start: `DEMO_ADMIN_PASSCODE`, a long passcode only you know. Type it in Hostinger, never in chat or this repository.
+   Leave `DEMO_SHOPS` unset, so there are no made-up shops.
+4. Connect the domain `nextcorner.in` and turn on SSL. Sign-in does not work without HTTPS.
+5. Open `/login?for=admin`, sign in as `admin`, change the passcode, then fill in Admin > Settings.
+
+Good to know:
+
+- Orders, shops and photos are kept in `nextcorner-data` in the account's home folder, **outside** the app. Updates replace the app, not this folder.
+  Hostinger's pages don't promise this, so check it: make a Corner, redeploy, and see that the Corner is still there. Do this before the first real shop.
+- To keep the data somewhere else, set `DATA_DIR`.
+- The server makes a checked backup by itself every day and keeps 14, in `nextcorner-data/backups`. Download one every week: a backup on the same server is lost if the server is.
+- Run one copy only. SQLite and several servers don't mix. Vercel will not keep this database.
+- Every push to `main` goes live by itself once connected.
 - Admin > Settings has a live checklist. Real shoppers come only when every "must" line is ticked.
 
 ## Decisions only you can make

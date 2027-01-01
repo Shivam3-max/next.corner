@@ -3,8 +3,9 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CATEGORIES, MASTER, STORES } from "./catalog";
+import { DATABASE } from "./paths.mjs";
 
-const FILE = process.env.DATABASE_FILE || join(process.cwd(), "data", "nextcorner.db");
+const FILE = DATABASE;
 
 export function hashPass(p: string) {
   const salt = randomBytes(16).toString("hex");

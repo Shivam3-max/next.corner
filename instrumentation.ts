@@ -1,0 +1,7 @@
+/** Runs once when the server starts. A live server makes its own daily backup, so nobody has to remember. */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production") return;
+  const { backup, backupDue } = await import("./lib/backup.mjs"), { existsSync } = await import("node:fs"), { DATABASE } = await import("./lib/paths.mjs");
+  const run = () => { try { if (existsSync(DATABASE) && backupDue()) console.log("Backed up to " + backup()); } catch (e) { console.error("Backup failed", e); } };
+  setTimeout(run, 60_000).unref(); setInterval(run, 36e5).unref();
+}

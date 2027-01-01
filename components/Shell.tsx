@@ -6,6 +6,7 @@ import { RULES, rupees } from "@/lib/config";
 import { TABS } from "@/lib/home";
 import type { Product } from "@/lib/types";
 import { useBag } from "./Bag";
+import Policies from "./Policies";
 import ProductCard, { AddButton } from "./Product";
 import Pic from "./Pic";
 import Gate from "./Gate";
@@ -113,7 +114,7 @@ export default function Shell({ corner, slot, live, aisles, children }: { corner
     <>
       <Suspense fallback={<header className="top"><div className="wrap topin" /></header>}><Header corner={corner} slot={slot} live={live} aisles={aisles} openLoc={() => setLoc(true)} /></Suspense>
       <main className="wrap page">{children}</main>
-      <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Link href="/credits">Photo credits</Link><Link href="/login">Staff sign in</Link></nav></div></footer>
+      <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Policies /><Link href="/credits">Photo credits</Link><Link href="/login">Staff sign in</Link></nav></div></footer>
       <ToTop />
       <div className="dock">
         {count > 0 && !quiet && <button className="bagbar" onClick={() => setOpen(true)}><span className="stack">{Object.values(bag).slice(-3).map(({ p }) => <i key={p.id}><Pic p={p} /></i>)}</span><span><b>{count} {count === 1 ? "item" : "items"} · {rupees(subtotal)}</b><small>from {storeCount === 1 ? "1 store" : `${storeCount} stores`}</small></span><span>View Bag<Icon n="right" s={18} /></span></button>}
