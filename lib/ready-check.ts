@@ -17,6 +17,8 @@ export function readyList() {
     { ok: n("SELECT count(*) n FROM corners WHERE status='live'") > 0, must: true, t: "One open Corner", d: "Needs at least one shop and one Runner" },
     { ok: fresh, must: true, t: "Daily backup", d: "The live server makes one by itself within an hour or so of starting" },
     { ok: otpRequired(), must: true, t: "Mobile number check", d: "Stops fake orders. Needs MSG91 keys" },
+    { ok: !n("SELECT count(*) n FROM stores s JOIN corners c ON c.id=s.corner_id WHERE c.status='live' AND s.lat IS NULL"), must: false, t: "Every shop on the map", d: "Guides Runners to the door. Set it on each shop's page" },
+    { ok: !!process.env.GOOGLE_MAPS_BROWSER_KEY, must: false, t: "Google Maps on screen", d: "Live Runner map and door point. Distances work without it" },
     { ok: razorpayLive(), must: false, t: "Online payment, with live keys", d: "Cash and your scanner work without it" },
   ];
 }

@@ -53,7 +53,8 @@ Nothing here sends money by itself. You make each transfer, then record it.
 | MSG91 | Confirms mobile numbers, which stops most fake orders | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | About ₹0.15 to ₹0.25 per SMS, plus about ₹5,900 once for DLT |
 | Razorpay | Shops pay ₹1,999 online and open by themselves. Customer orders later, with `RAZORPAY_SHOPPERS=1` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | 2% listed for the gateway |
 | WhatsApp Cloud API | New-order alert on the shop's WhatsApp | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | About ₹0.12 to ₹0.13 per message, plus GST |
-| Google Maps | Finds a Corner from any typed address | `GOOGLE_MAPS_SERVER_KEY` | 70,000 free requests a month in India pricing |
+| Google Maps | Door point, live Runner map, shop and Corner maps, address search | `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_MAP_ID`, `GOOGLE_MAPS_SERVER_KEY` | 70,000 free uses a month each, in India pricing |
+| Phone apps | NextCorner for shoppers, NextCorner Partner for stores and Runners | See [APPS-AND-MAPS.md](APPS-AND-MAPS.md) | Apple 99 USD a year, Google a one-time fee |
 
 Each one waits on an outside approval, so apply early. Start with MSG91 and Razorpay: papers, text to paste and steps
 are in [onboarding/RAZORPAY-AND-OTP.md](onboarding/RAZORPAY-AND-OTP.md).
