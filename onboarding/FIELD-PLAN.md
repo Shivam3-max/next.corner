@@ -17,7 +17,7 @@ tracker, with three choices for each need. Pick the shop that already delivers o
 
 1. **Open:** "You already have customers in this sector. We let them order from you on the phone, and our Runner delivers."
 2. **Show:** open their category in the app and let them add a product they sell.
-3. **Money:** "You set your prices. The customer pays us once, we pay you the full price of your items, and you see every rupee on your phone."
+3. **Money:** "You set your prices. The customer pays us once, we pay you every day, the full price of your items, and you see every rupee on your phone."
 4. **Price:** ₹1,999 a month, flat. Nothing per order. The customer pays ₹20 delivery, not the shop.
 5. **Ask:** "Spots for your kind of shop are limited here. Shall I hold one for you?"
 6. **Close:** fill the form, take the fee, record it in Admin, and show the receipt before you leave.
@@ -30,7 +30,7 @@ Go in quiet hours and avoid the evening rush.
 |---|---|
 | "I already take orders on WhatsApp" | "Keep it. This adds people who don't have your number, and we do the delivery." |
 | "How many orders will I get?" | "I can't promise a number. We are new, and you are joining at the start." |
-| "When do I get my money?" | Give the exact payout day you have decided. Never guess. |
+| "When do I get my money?" | "Every day, for the orders we delivered. You see it on your phone." |
 | "₹1,999 is too much" | "Let's count what your own delivery costs you now." Don't invent a discount on the spot. |
 | "What if I run out of something?" | "One tap turns it off. If it was ordered, the bill drops by itself." |
 | "I don't have time to add products" | "We tick them with you in one sitting. You only check the prices." |
@@ -38,6 +38,7 @@ Go in quiet hours and avoid the evening rush.
 ## Rules for the team
 
 - Never promise a number of orders or earnings.
+- We promise daily payment, so pay every shop each day. One missed day costs more trust than any advert wins.
 - Record every payment the same minute. Cash without a receipt is the fastest way to lose trust.
 - Never ask for or write down a UPI PIN, OTP or bank password.
 - Food shops need an FSSAI number, and pharmacies a drug licence, before they open.
