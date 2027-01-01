@@ -15,3 +15,5 @@
 @page{size:A4;margin:0}
 @media print{.noprint{display:none}.sheets{display:block;padding:0;background:#fff}.sheet{break-after:page;height:296.5mm}.sheet:last-child{break-after:auto}.sheet *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media screen and (max-width:800px){.sheet{height:auto;padding:16mm 18px 22px}.sheet h1{font-size:36px}.cols,.grid2,.grid3,.ticks,.checks{grid-template-columns:1fr}.ln{grid-column:auto!important}.price{flex-wrap:wrap}.price p{margin:0}.sheet footer{margin-top:20px}}
+
+.sheet header .logo{color:#171b3a}
