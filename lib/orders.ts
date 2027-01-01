@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { all, get, run, tx } from "./db";
-import { RULES, deliverySlot, feeFor } from "./config";
+import { RULES, deliverySlot } from "./config";
 import type { Order, Part, Item, Product } from "./types";
 
 export class UserError extends Error {}
@@ -19,7 +19,7 @@ export function priceBag(cornerId: number, bag: Record<string, number>) {
     return { ...p, qty, available: !!p.in_stock && !p.paused };
   }).filter((l) => l.qty > 0);
   const subtotal = lines.filter((l) => l.available).reduce((t, l) => t + l.price * l.qty, 0);
-  const fee = subtotal ? feeFor(subtotal) : 0;
+  const fee = subtotal ? RULES.deliveryFee : 0;
   return { lines, subtotal, fee, total: subtotal + fee };
 }
 

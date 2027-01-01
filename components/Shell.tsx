@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { RULES, feeFor, rupees } from "@/lib/config";
+import { RULES, rupees } from "@/lib/config";
 import { TABS } from "@/lib/home";
 import type { Product } from "@/lib/types";
 import { useBag } from "./Bag";
@@ -56,13 +56,13 @@ function SmallThings() {
 function BagDrawer({ close, slot }: { close: () => void; slot: string }) {
   const { bag, subtotal, storeCount, count } = useBag();
   const items = Object.values(bag), groups = [...new Set(items.map((i) => i.p.store_name))];
-  const toFree = RULES.freeDeliveryFrom - subtotal, short = RULES.minBag - subtotal, saved = items.reduce((t, i) => t + (i.p.mrp - i.p.price) * i.qty, 0);
+  const short = RULES.minBag - subtotal, saved = items.reduce((t, i) => t + (i.p.mrp - i.p.price) * i.qty, 0);
   return (
     <dialog className="drawer" {...useDialog(close)}><div className="drawerin">
       <div className="sheethead"><div><h2>Your Bag</h2>{count > 0 && <p className="mute">{storeCount === 1 ? "1 store" : `${storeCount} stores`}, one delivery · {slot}</p>}</div><button className="x" onClick={close} aria-label="Close"><Icon n="close" /></button></div>
       {!count ? <div className="empty"><Icon n="bag" s={44} /><b>Your Bag is empty</b><p>Add things from any store in your Corner. They all arrive together.</p><button className="btn" onClick={close}>Start shopping</button></div> : <>
         <div className="bagscroll">
-          <div className={"meter" + (toFree > 0 ? "" : " done")}><span>{toFree > 0 ? <>Add <b>{rupees(toFree)}</b> more for free delivery</> : <><Icon n="check" s={16} />Free delivery unlocked</>}</span><i><u style={{ transform: `scaleX(${Math.min(1, subtotal / RULES.freeDeliveryFrom)})` }} /></i></div>
+          {short > 0 && <div className="meter"><span>Add <b>{rupees(short)}</b> more to reach the {rupees(RULES.minBag)} minimum</span><i><u style={{ transform: `scaleX(${subtotal / RULES.minBag})` }} /></i></div>}
           {groups.map((g) => <section className="baggroup" key={g}><h3><Icon n="store" s={16} />{g}</h3>
             {items.filter((i) => i.p.store_name === g).map(({ p }) => (
               <div className="bagline" key={p.id}><span className="thumb"><Pic p={p} /></span>
@@ -71,9 +71,9 @@ function BagDrawer({ close, slot }: { close: () => void; slot: string }) {
           <SmallThings />
         </div>
         <div className="bagfoot">
-          <dl><div><dt>Items</dt><dd>{rupees(subtotal)}</dd></div><div><dt>Delivery</dt><dd>{feeFor(subtotal) ? rupees(feeFor(subtotal)) : "Free"}</dd></div>{saved > 0 && <div className="saving"><dt>You save on MRP</dt><dd>{rupees(saved)}</dd></div>}</dl>
+          <dl><div><dt>Items</dt><dd>{rupees(subtotal)}</dd></div><div><dt>Delivery</dt><dd>{rupees(RULES.deliveryFee)}</dd></div>{saved > 0 && <div className="saving"><dt>You save on MRP</dt><dd>{rupees(saved)}</dd></div>}</dl>
           {short > 0 ? <button className="btn wide" disabled>Add {rupees(short)} more to order</button>
-            : <Link className="btn wide" href="/checkout" onClick={close}>Checkout · {rupees(subtotal + feeFor(subtotal))}</Link>}
+            : <Link className="btn wide" href="/checkout" onClick={close}>Checkout · {rupees(subtotal + RULES.deliveryFee)}</Link>}
         </div></>}
     </div></dialog>
   );

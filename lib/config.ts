@@ -1,19 +1,17 @@
 // Business rules in one place. All money is whole rupees.
 export const RULES = {
   minBag: 99,
-  freeDeliveryFrom: 199,
-  deliveryFee: 15,
-  /** What a shop pays for its Spot, and how many months one payment covers. */
+  /** The shopper pays this on every order. Shops pay nothing per order. */
+  deliveryFee: 20,
+  /** The flat price a shop pays for its Spot, and how many months one payment covers. */
   storeFee: 1999,
   storeFeeMonths: 1,
-  storePerOrder: 20,
   runnerMonthlyCost: 35000,
   openHour: 8,
   closeHour: 22,
   lateAcceptMs: 2 * 60 * 1000,
   maxQty: 12,
 };
-export const feeFor = (subtotal: number) => (subtotal >= RULES.freeDeliveryFrom ? 0 : RULES.deliveryFee);
 
 const istHour = (now: number) =>
   Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(now));

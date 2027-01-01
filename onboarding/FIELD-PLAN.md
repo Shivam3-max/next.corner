@@ -17,8 +17,8 @@ tracker, with three choices for each need. Pick the shop that already delivers o
 
 1. **Open:** "You already have customers in this sector. We let them order from you on the phone, and our Runner delivers."
 2. **Show:** open their category in the app and let them add a product they sell.
-3. **Money:** "You set your prices. The customer pays us once, we pay you your part, and you see every rupee on your phone."
-4. **Price:** ₹1,999 a month and ₹20 an order. Say both. A surprise later loses the shop.
+3. **Money:** "You set your prices. The customer pays us once, we pay you the full price of your items, and you see every rupee on your phone."
+4. **Price:** ₹1,999 a month, flat. Nothing per order. The customer pays ₹20 delivery, not the shop.
 5. **Ask:** "Spots for your kind of shop are limited here. Shall I hold one for you?"
 6. **Close:** fill the form, take the fee, record it in Admin, and show the receipt before you leave.
 

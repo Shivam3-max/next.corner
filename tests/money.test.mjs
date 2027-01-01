@@ -24,45 +24,45 @@ function out(pay = "cash") {
 }
 const G = sid("fresh-basket"), T = sid("green-cart"), due = (id) => M.payoutsDue(id)[0];
 
-test("one cash payment splits into what each shop is owed", () => {
-  const o = out(); assert.equal(o.total, 270); assert.equal(due(G), undefined);
+test("one cash payment gives each shop its full sales and keeps the delivery charge", () => {
+  const o = out(); assert.equal(o.total, 290); assert.equal(due(G), undefined);
   O.deliver(o.id, 1, o.otp, "cash");
-  assert.deepEqual([due(G).sales, due(G).share, due(G).amount], [150, 20, 130]);
-  assert.deepEqual([due(T).sales, due(T).amount], [120, 100]);
-  assert.equal(M.cashWith(1)[0].held, 270);
+  assert.deepEqual([due(G).sales, due(G).orders], [150, 1]);
+  assert.equal(due(T).sales, 120);
+  assert.equal(M.cashWith(1)[0].held, 290);
 });
 test("a shop is paid once, for the right amount, and it can be undone", () => {
   assert.throws(() => M.payStore(G, 999, "cash", ""), /amount changed/);
-  assert.throws(() => M.payStore(G, 130, "upi", ""), /reference/);
-  assert.throws(() => M.payStore(G, 130, "card", "12345"), /how you paid/);
-  const id = M.payStore(G, 130, "upi", "412345678901");
-  assert.equal(due(G), undefined); assert.throws(() => M.payStore(G, 130, "cash", ""), /Nothing is owed/);
-  assert.equal(due(T).amount, 100);
-  const o = out(); O.deliver(o.id, 1, o.otp, "cash"); assert.equal(due(G).amount, 130);
-  M.voidPayout(id); assert.equal(due(G).amount, 260); assert.throws(() => M.voidPayout(id), /not found/);
+  assert.throws(() => M.payStore(G, 150, "upi", ""), /reference/);
+  assert.throws(() => M.payStore(G, 150, "card", "12345"), /how you paid/);
+  const id = M.payStore(G, 150, "upi", "412345678901");
+  assert.equal(due(G), undefined); assert.throws(() => M.payStore(G, 150, "cash", ""), /Nothing is owed/);
+  assert.equal(due(T).sales, 120);
+  const o = out(); O.deliver(o.id, 1, o.otp, "cash"); assert.equal(due(G).sales, 150);
+  M.voidPayout(id); assert.equal(due(G).sales, 300); assert.throws(() => M.voidPayout(id), /not found/);
 });
 test("Runner cash goes down only by what was handed in", () => {
-  assert.equal(M.cashWith(1)[0].held, 540);
-  assert.throws(() => M.takeCash(1, 541), /can't take more/); assert.throws(() => M.takeCash(1, 0), /whole rupees/);
-  M.takeCash(1, 500); assert.equal(M.cashWith(1)[0].held, 40);
-  M.voidHandover(get("SELECT max(id) id FROM handovers").id); assert.equal(M.cashWith(1)[0].held, 540);
+  assert.equal(M.cashWith(1)[0].held, 580);
+  assert.throws(() => M.takeCash(1, 581), /can't take more/); assert.throws(() => M.takeCash(1, 0), /whole rupees/);
+  M.takeCash(1, 500); assert.equal(M.cashWith(1)[0].held, 80);
+  M.voidHandover(get("SELECT max(id) id FROM handovers").id); assert.equal(M.cashWith(1)[0].held, 580);
 });
 test("UPI at the door is not cash, and waits to be checked", () => {
   const o = out("cash"); O.deliver(o.id, 1, o.otp, "upi", "1234");
-  assert.equal(M.cashWith(1)[0].held, 540); assert.deepEqual(M.upiToCheck().map((x) => x.id), [o.id]);
+  assert.equal(M.cashWith(1)[0].held, 580); assert.deepEqual(M.upiToCheck().map((x) => x.id), [o.id]);
 });
 test("an online payment counts once and the Runner collects nothing", () => {
   const o = out("upi"); run("UPDATE orders SET rzp_order='order_A' WHERE id=?", o.id);
   assert.equal(M.markOnline("order_A", "pay_1", 100), false); assert.equal(order(o.id).paid_at, null);
-  assert.equal(M.markOnline("order_A", "pay_1", 27000), true); assert.equal(M.markOnline("order_A", "pay_1", 27000), true);
+  assert.equal(M.markOnline("order_A", "pay_1", 29000), true); assert.equal(M.markOnline("order_A", "pay_1", 29000), true);
   assert.equal(order(o.id).refund_due, 0); O.deliver(o.id, 1, o.otp); assert.equal(order(o.id).paid_how, "razorpay");
-  assert.equal(M.cashWith(1)[0].held, 540); assert.equal(M.markOnline("nope", "p", 1), false);
+  assert.equal(M.cashWith(1)[0].held, 580); assert.equal(M.markOnline("nope", "p", 1), false);
 });
 test("money paid twice or on a cancelled order is marked for refund", () => {
   const a = out("upi"); run("UPDATE orders SET rzp_order='order_B' WHERE id=?", a.id); O.deliver(a.id, 1, a.otp, "cash");
-  M.markOnline("order_B", "pay_2", 27000); assert.equal(order(a.id).refund_due, 270); assert.equal(order(a.id).paid_how, "cash");
-  const b = out("upi"); run("UPDATE orders SET rzp_order='order_C' WHERE id=?", b.id); M.markOnline("order_C", "pay_3", 27000);
-  O.cancelByAdmin(b.id); assert.equal(order(b.id).refund_due, 270); assert.equal(M.refundsDue().length, 2);
+  M.markOnline("order_B", "pay_2", 29000); assert.equal(order(a.id).refund_due, 290); assert.equal(order(a.id).paid_how, "cash");
+  const b = out("upi"); run("UPDATE orders SET rzp_order='order_C' WHERE id=?", b.id); M.markOnline("order_C", "pay_3", 29000);
+  O.cancelByAdmin(b.id); assert.equal(order(b.id).refund_due, 290); assert.equal(M.refundsDue().length, 2);
   const before = due(G).orders; assert.equal(before, 5);
 });
 test("shop fees run month to month", () => {

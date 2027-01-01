@@ -9,7 +9,7 @@ process.env.DATABASE_FILE = join(mkdtempSync(join(tmpdir(), "nc-")), "t.db");
 const { all, get, run } = await import("../lib/db.ts");
 const O = await import("../lib/orders.ts");
 const S = await import("../lib/services.ts");
-const { deliverySlot, feeFor } = await import("../lib/config.ts");
+const { deliverySlot, RULES } = await import("../lib/config.ts");
 const { storeMonth, monthStart } = await import("../lib/money.ts");
 
 // Fixed prices, so changing the catalogue never breaks these tests.
@@ -28,7 +28,7 @@ test("a Corner opens with 15 stores and 15 filled Spots", () => {
 });
 test("one Bag, two stores, one delivery", () => {
   const o = place({ [pid("Garden Tomatoes")]: 2, [pid("Basmati Rice")]: 1 });
-  assert.equal(o.subtotal, 26 * 2 + 148); assert.equal(o.fee, 0);
+  assert.equal(o.subtotal, 26 * 2 + 148); assert.equal(o.fee, 20); assert.equal(o.total, 220);
   const parts = O.partsOf(o.id); assert.equal(parts.length, 2);
   assert.throws(() => O.pickUp(parts[0].id, 1), /not finished packing/);
   for (const p of parts) { O.storeStep(p.id, p.store_id, "accepted"); O.storeStep(p.id, p.store_id, "ready"); }
@@ -50,11 +50,11 @@ test("five wrong codes lock the delivery", () => {
 test("bad orders are refused", () => {
   const rice = { [pid("Basmati Rice")]: 1 };
   assert.throws(() => O.placeOrder(base(rice, 1)), /price changed/);
-  assert.throws(() => O.placeOrder(base({ [pid("Garden Lemons")]: 1 }, 47)), /minimum/);
+  assert.throws(() => O.placeOrder(base({ [pid("Garden Lemons")]: 1 }, 52)), /minimum/);
   assert.throws(() => O.placeOrder(base({}, 0)), /empty/);
   assert.throws(() => O.placeOrder(base({ [pid("Basmati Rice")]: -3 }, 0)), /empty/);
-  assert.throws(() => O.placeOrder(base(rice, 163, { phone: "12345" })), /mobile/);
-  assert.throws(() => O.placeOrder(base(rice, 163, { cornerId: 2 })), /not open/);
+  assert.throws(() => O.placeOrder(base(rice, 168, { phone: "12345" })), /mobile/);
+  assert.throws(() => O.placeOrder(base(rice, 168, { cornerId: 2 })), /not open/);
   assert.equal(O.priceBag(1, { [pid("Basmati Rice")]: 999 }).lines[0].qty, 12);
 });
 test("a sold-out item lowers the bill and never raises delivery", () => {
@@ -62,7 +62,7 @@ test("a sold-out item lowers the bill and never raises delivery", () => {
   const lentils = p.items.find((i) => i.name === "Yellow Lentils");
   assert.throws(() => O.itemUnavailable(lentils.id, p.store_id + 1), /not found/);
   O.itemUnavailable(lentils.id, p.store_id);
-  assert.equal(order(o.id).total, 148); assert.equal(order(o.id).fee, 0);
+  assert.equal(order(o.id).total, 168); assert.equal(order(o.id).fee, 20);
   assert.equal(get("SELECT in_stock s FROM products WHERE name='Yellow Lentils'").s, 0);
   O.itemUnavailable(p.items.find((i) => i.name === "Basmati Rice").id, p.store_id);
   assert.equal(order(o.id).status, "cancelled"); assert.equal(order(o.id).total, 0);
@@ -70,7 +70,7 @@ test("a sold-out item lowers the bill and never raises delivery", () => {
 });
 test("one store saying no does not block the others", () => {
   const o = place({ [pid("Basmati Rice")]: 1, [pid("Red Apples")]: 1 }), [a, b] = O.partsOf(o.id);
-  O.storeStep(a.id, a.store_id, "rejected"); assert.equal(order(o.id).total, b.subtotal);
+  O.storeStep(a.id, a.store_id, "rejected"); assert.equal(order(o.id).total, b.subtotal + 20);
   O.storeStep(b.id, b.store_id, "accepted"); O.storeStep(b.id, b.store_id, "ready"); O.pickUp(b.id, 1);
   assert.equal(order(o.id).status, "on_the_way");
 });
@@ -87,11 +87,11 @@ test("a Runner from another Corner cannot collect", () => {
   O.storeStep(p.id, p.store_id, "accepted"); O.storeStep(p.id, p.store_id, "ready");
   assert.throws(() => O.pickUp(p.id, 9), /not found/);
 });
-test("delivery hours, fees and month follow India time", () => {
+test("delivery hours, the delivery charge and month follow India time", () => {
   assert.equal(deliverySlot(Date.parse("2027-01-01T08:00:00+05:30")).live, true);
   assert.equal(deliverySlot(Date.parse("2027-01-01T22:00:00+05:30")).label, "Tomorrow, 8–10 am");
   assert.equal(deliverySlot(Date.parse("2027-01-01T00:30:00+05:30")).label, "Today, 8–10 am");
-  assert.equal(feeFor(198), 15); assert.equal(feeFor(199), 0);
+  assert.equal(RULES.deliveryFee, 20);
   assert.equal(monthStart(Date.parse("2027-01-01T01:00:00+05:30")), Date.parse("2027-01-01T00:00:00+05:30"));
 });
 test("services stay off without keys, and payment signatures are checked", async () => {

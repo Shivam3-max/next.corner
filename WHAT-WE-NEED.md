@@ -10,11 +10,16 @@ host's settings page. The exact names are in `.env.example`.
 
 1. The shopper pays **NextCorner once** for the whole Bag, even when it comes from several shops. It is one scanner, never the shops' own.
 2. The Runner shows a code made for that order, with the amount and order number filled in, or takes cash.
-3. Admin > Money splits the order. Each shop is owed its own items, less the delivery share.
+3. Admin > Money splits the order. Each shop is owed the full price of its own items. The ₹20 delivery charge stays with NextCorner.
 4. You check each UPI payment against your bank statement, collect the Runner's cash, pay each shop, and record it.
 5. Each shop sees what is due, what was sent, and its fee receipts on its Earnings page.
 
 Nothing here sends money by itself. You make each transfer, then record it.
+
+## Prices
+
+- Shop: **₹1,999 flat**, nothing per order.
+- Shopper: item prices plus **₹20 delivery on every order**. Minimum Bag ₹99.
 
 ## Must do
 
@@ -36,7 +41,7 @@ Nothing here sends money by itself. You make each transfer, then record it.
 - Can RelyTask Solutions collect money for NextCorner, or should NextCorner have its own firm and current account?
 - As an e-commerce operator, do we need GST registration from day one, GST TCS (0.5%) and income-tax TDS (0.1%) on shops' sales?
 - Can shops without GST sell through us?
-- How do we bill the ₹1,999 fee and the delivery share with GST?
+- How do we bill the ₹1,999 fee and the ₹20 delivery charge with GST?
 - Do RBI payment-aggregator rules affect holding shoppers' money before paying shops, and how fast must we pay?
 
 ## Outside services
@@ -75,11 +80,10 @@ npm start
 ## Decisions only you can make
 
 1. Is ₹1,999 monthly? It is set that way in `lib/config.ts` (`storeFee`, `storeFeeMonths`).
-2. Keep the ₹20 share on each order as well? On a very small sale it is more than the sale itself.
-3. When are shops paid? They will ask this first.
-4. What happens when a fee is overdue? Today it only shows as overdue. Nothing closes by itself.
-5. Who answers when a shop does not accept an order in time?
-6. Prescription medicines stay out until a lawyer clears them.
+2. When are shops paid? They will ask this first.
+3. What happens when a fee is overdue? Today it only shows as overdue. Nothing closes by itself.
+4. Who answers when a shop does not accept an order in time?
+5. Prescription medicines stay out until a lawyer clears them.
 
 ## Sources
 - FSSAI on e-commerce food businesses: https://fssai.gov.in/upload/advisories/2024/12/674efa161d756Adobe%20Scan%203%20Dec%202024.pdf

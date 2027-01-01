@@ -21,19 +21,18 @@ export function storeMonth(cornerId: number | null, storeId: number | null = nul
   return all<{ id: number; name: string; orders: number; sales: number }>(
     `SELECT s.id,s.name,count(o.id) orders,COALESCE(sum(CASE WHEN o.id IS NOT NULL THEN x.subtotal END),0) sales FROM stores s
      LEFT JOIN order_stores x ON x.store_id=s.id AND x.status='picked' LEFT JOIN orders o ON o.id=x.order_id AND o.status='delivered' AND o.delivered_at>=?1
-     WHERE (?2 IS NULL OR s.corner_id=?2) AND (?3 IS NULL OR s.id=?3) GROUP BY s.id ORDER BY sales DESC,s.id`, monthStart(), cornerId, storeId)
-    .map((s) => { const perOrder = s.orders * RULES.storePerOrder; return { ...s, perOrder, net: s.sales - perOrder }; });
+     WHERE (?2 IS NULL OR s.corner_id=?2) AND (?3 IS NULL OR s.id=?3) GROUP BY s.id ORDER BY sales DESC,s.id`, monthStart(), cornerId, storeId);
 }
 
 /* ---------- paying the shops ----------
-   Shoppers pay NextCorner once for the whole Bag. Each delivered part is then owed
+   Shoppers pay NextCorner once for the whole Bag, plus delivery, which NextCorner keeps.
+   Shops get every rupee of their own sales. Each delivered part is then owed
    to its own shop until a payout covers it, so no rupee is paid twice or missed. */
-export type Due = { id: number; name: string; phone: string | null; orders: number; sales: number; share: number; amount: number; since: number };
+export type Due = { id: number; name: string; phone: string | null; orders: number; sales: number; since: number };
 export function payoutsDue(storeId: number | null = null): Due[] {
-  return all<Omit<Due, "share" | "amount">>(
+  return all<Due>(
     `SELECT s.id,s.name,s.phone,count(*) orders,sum(x.subtotal) sales,min(o.delivered_at) since FROM order_stores x JOIN orders o ON o.id=x.order_id JOIN stores s ON s.id=x.store_id
-     WHERE o.status='delivered' AND x.status='picked' AND x.payout_id IS NULL AND (?1 IS NULL OR s.id=?1) GROUP BY s.id ORDER BY s.name`, storeId)
-    .map((d) => { const share = d.orders * RULES.storePerOrder; return { ...d, share, amount: d.sales - share }; });
+     WHERE o.status='delivered' AND x.status='picked' AND x.payout_id IS NULL AND (?1 IS NULL OR s.id=?1) GROUP BY s.id ORDER BY s.name`, storeId);
 }
 export function payStore(storeId: number, expected: number, method: string, ref: string) {
   if (method !== "cash" && method !== "upi" && method !== "bank") fail("Choose how you paid the shop.");
@@ -41,9 +40,8 @@ export function payStore(storeId: number, expected: number, method: string, ref:
   return tx(() => {
     const d = payoutsDue(storeId)[0];
     if (!d) return fail("Nothing is owed to this shop.");
-    if (d.amount !== expected) fail("The amount changed because a new order was delivered. Refresh and check it again.");
-    if (d.amount <= 0) fail("There is nothing to pay this shop yet.");
-    const id = Number(run("INSERT INTO payouts(store_id,orders,sales,share,amount,method,ref,created_at) VALUES(?,?,?,?,?,?,?,?)", storeId, d.orders, d.sales, d.share, d.amount, method, ref.trim().slice(0, 60), Date.now()).lastInsertRowid);
+    if (d.sales !== expected) fail("The amount changed because a new order was delivered. Refresh and check it again.");
+    const id = Number(run("INSERT INTO payouts(store_id,orders,amount,method,ref,created_at) VALUES(?,?,?,?,?,?)", storeId, d.orders, d.sales, method, ref.trim().slice(0, 60), Date.now()).lastInsertRowid);
     run("UPDATE order_stores SET payout_id=? WHERE store_id=? AND status='picked' AND payout_id IS NULL AND order_id IN(SELECT id FROM orders WHERE status='delivered')", id, storeId);
     return id;
   });

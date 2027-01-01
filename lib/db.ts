@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS swaps(id INTEGER PRIMARY KEY, order_item_id INTEGER U
 CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY, area TEXT, phone TEXT, created_at INTEGER, UNIQUE(area, phone));
 CREATE TABLE IF NOT EXISTS phone_codes(customer TEXT PRIMARY KEY, phone TEXT, hash TEXT, expires INTEGER, tries INTEGER DEFAULT 0, verified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), orders INTEGER, sales INTEGER, share INTEGER, amount INTEGER, method TEXT CHECK(method IN('cash','upi','bank')), ref TEXT, created_at INTEGER, voided_at INTEGER);
+CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), orders INTEGER, amount INTEGER, method TEXT CHECK(method IN('cash','upi','bank')), ref TEXT, created_at INTEGER, voided_at INTEGER);
 CREATE TABLE IF NOT EXISTS handovers(id INTEGER PRIMARY KEY, runner_id INTEGER REFERENCES runners(id), amount INTEGER CHECK(amount>0), created_at INTEGER, voided_at INTEGER);
 CREATE TABLE IF NOT EXISTS store_fees(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), amount INTEGER, method TEXT CHECK(method IN('cash','online')), ref TEXT, starts INTEGER, ends INTEGER, created_at INTEGER, voided_at INTEGER);
 CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY, corner_id INTEGER, area TEXT, shop TEXT, owner TEXT, phone TEXT, cat TEXT, status TEXT DEFAULT 'new', created_at INTEGER);
