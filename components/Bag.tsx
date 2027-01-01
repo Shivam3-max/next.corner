@@ -15,7 +15,7 @@ export function BagProvider({ corner, children }: { corner: string; children: Re
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const load = () => { try { setBag(JSON.parse(localStorage.getItem(key) || "{}")); } catch { setBag({}); } setReady(true); };
+    const load = () => { try { setBag(Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(key) || "{}") as Bag).filter(([, v]) => v?.qty > 0 && typeof v.p?.price === "number"))); } catch { setBag({}); } setReady(true); };
     load();
     const sync = (e: StorageEvent) => { if (e.key === key) load(); };
     addEventListener("storage", sync);

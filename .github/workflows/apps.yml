@@ -1,0 +1,70 @@
+# Builds both phone apps and tries them on a simulator. Free for a public repository.
+# These are test builds. Store builds come from Expo, see APPS-AND-MAPS.md.
+name: Phone apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "apps/**"]
+    paths: ["mobile/**", ".github/workflows/apps.yml"]
+permissions: { contents: read }
+concurrency: { group: "apps-${{ github.ref }}", cancel-in-progress: true }
+env: { CI: "1", EXPO_NO_TELEMETRY: "1" }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { app: [shopper, partner] } }
+    env: { APP_VARIANT: "${{ matrix.app }}" }
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci && npx tsc --noEmit
+      - run: npx expo prebuild --platform android --no-install
+      - run: cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: What the app asks permission for
+        run: $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2 dump badging android/app/build/outputs/apk/release/app-release.apk | grep -E "^package|permission|targetSdk|label:"
+      - run: mkdir -p ../out && cp android/app/build/outputs/apk/release/app-release.apk ../out/nextcorner-${{ matrix.app }}-test.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "android-${{ matrix.app }}", path: out/*.apk, retention-days: 30 }
+  android-try:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: apk, merge-multiple: true }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 35, arch: x86_64, target: google_apis, profile: pixel_7, disable-animations: true, script: bash mobile/tests/android.sh }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-screens, path: shots, retention-days: 30 }
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Demo copy of the site
+        run: npm ci && npm run build
+      - run: cd mobile && npm ci
+      - name: Build both apps for the simulator
+        env: { EXPO_PUBLIC_SITE: "http://localhost:3950" }
+        run: |
+          xcodebuild -version
+          for v in shopper partner; do
+            (cd mobile && APP_VARIANT=$v npx expo prebuild --clean --platform ios --no-install && cd ios && pod install)
+            W=$(ls -d mobile/ios/*.xcworkspace)
+            APP_VARIANT=$v xcodebuild -workspace "$W" -scheme "$(basename "$W" .xcworkspace)" -configuration Release -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/$v" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -quiet
+          done
+      - name: Order in one app, accept it in the other
+        run: bash mobile/tests/iphone.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-screens, path: shots, retention-days: 30 }

@@ -1,23 +1,27 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { get, run } from "./db";
+import { sha } from "./hash";
 import type { Corner } from "./types";
 
 const YEAR = 31536000;
-export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export { sha };
 export const cookieOpts = (maxAge: number) => ({ httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1", path: "/", maxAge });
 
 /** Shopper identity: an unguessable cookie. Only its hash is stored. */
-export async function shopper(): Promise<string | null> {
+export async function device(): Promise<string | null> {
   const t = (await cookies()).get("nc_shopper")?.value;
   return t ? sha(t) : null;
 }
+/** Website and app are separate devices. Once both confirm the same mobile number they share one identity, so the same orders show on each. */
+const identity = (d: string) => get<{ customer: string }>("SELECT customer FROM links WHERE device=?", d)?.customer ?? d;
+export async function shopper(): Promise<string | null> { const d = await device(); return d ? identity(d) : null; }
 export async function ensureShopper(): Promise<string> {
   const jar = await cookies();
   let t = jar.get("nc_shopper")?.value;
   if (!t) { t = randomBytes(24).toString("hex"); jar.set("nc_shopper", t, cookieOpts(YEAR)); }
-  return sha(t);
+  return identity(sha(t));
 }
 
 export async function myCorner(): Promise<Corner | null> {

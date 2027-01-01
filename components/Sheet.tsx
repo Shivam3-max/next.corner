@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import Icon from "./Icons";
 export function useDialog(close: () => void) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => { ref.current?.showModal(); ref.current?.querySelector<HTMLElement>("[data-first]")?.focus(); }, []);
   return { ref, onClose: close, onClick: (e: React.MouseEvent) => { if (e.target === ref.current) close(); } };
 }
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {

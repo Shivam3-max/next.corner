@@ -8,10 +8,13 @@ import { all, get } from "@/lib/db";
 import { PART } from "@/lib/labels";
 import { closesAt, day, feeState, paidUntil } from "@/lib/money";
 import { partsOf } from "@/lib/orders";
+import { StoreSpot } from "@/components/SavedSpots";
+import { spot } from "@/lib/geo";
+import { mapConf } from "@/lib/services";
 import { needStaff } from "@/lib/session";
 type Row = { id: number; order_id: number; code: string; name: string; created_at: number; slot: string; ostatus: string };
 export default async function Page() {
-  const s = await needStaff("store"), st = get<{ paused: number }>("SELECT paused FROM stores WHERE id=?", s.ref_id)!, fee = feeState(paidUntil(s.ref_id)), unpaid = fee.state === "closed" || fee.state === "never";
+  const s = await needStaff("store"), st = get<{ paused: number; lat: number | null; lng: number | null; clat: number; clng: number }>("SELECT s.paused,s.lat,s.lng,c.lat clat,c.lng clng FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=?", s.ref_id)!, fee = feeState(paidUntil(s.ref_id)), unpaid = fee.state === "closed" || fee.state === "never";
   // Stores see the shopper's first name only. Address and phone are for the Runner.
   const rows = all<Row>("SELECT x.id,x.order_id,o.code,o.name,o.created_at,o.slot,o.status ostatus FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE x.store_id=? AND x.status IN('new','accepted','ready') AND o.status NOT IN('cancelled','delivered') ORDER BY o.id", s.ref_id);
   const orders = rows.map((r) => ({ ...r, part: partsOf(r.order_id, s.ref_id)[0] })), fresh = orders.filter((o) => o.part.status === "new").length;
@@ -25,5 +28,6 @@ export default async function Page() {
     {fee.state === "over" && <p className="note warn">Your shop fee has ended. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link> before {day(closesAt(fee.ends!))} to keep taking orders.</p>}
     {fee.state === "soon" && <p className="note">Your shop fee ends on {day(fee.ends! - 1)}. <Link href="/store/earnings">Pay for the next month</Link></p>}
     {!unpaid && st.paused === 1 && <p className="note warn">Your store is closed. Shoppers can see it but can&apos;t order. Press Open the store when you are ready.</p>}
+    {!spot(st.lat, st.lng) && <StoreSpot id={s.ref_id} at={null} near={{ lat: st.clat, lng: st.clng }} conf={mapConf()} />}
     <div className="lanes">{([["New", "new"], ["Packing", "accepted"], ["Ready for the Runner", "ready"]] as const).map(([t, k]) => { const l = orders.filter((o) => o.part.status === k); return <section key={k}><h2>{t}<span>{l.length}</span></h2>{l.length ? l.map(card) : <p className="lane0">{k === "new" ? "New orders appear here with a sound." : "Nothing here."}</p>}</section>; })}</div></>;
 }

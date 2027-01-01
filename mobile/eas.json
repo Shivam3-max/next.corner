@@ -1,0 +1,13 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "shopper": { "autoIncrement": true, "env": { "APP_VARIANT": "shopper" } },
+    "partner": { "autoIncrement": true, "env": { "APP_VARIANT": "partner" } },
+    "shopper-test": { "extends": "shopper", "distribution": "internal", "android": { "buildType": "apk" } },
+    "partner-test": { "extends": "partner", "distribution": "internal", "android": { "buildType": "apk" } }
+  },
+  "submit": {
+    "shopper": { "android": { "track": "internal" } },
+    "partner": { "android": { "track": "internal" } }
+  }
+}

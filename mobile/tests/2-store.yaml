@@ -1,0 +1,19 @@
+appId: in.nextcorner.partner
+---
+- launchApp: { clearState: true }
+- extendedWaitUntil: { visible: "Username", timeout: 60000 }
+- assertNotVisible: "Admin"
+- takeScreenshot: p1-sign-in
+- tapOn: "Username"
+- inputText: "fresh-basket"
+- tapOn: "Passcode"
+- inputText: "corner-store-23"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Accept", timeout: 45000 }
+- takeScreenshot: p2-new-order
+- tapOn: "Accept"
+- extendedWaitUntil: { visible: "Packed and ready", timeout: 30000 }
+- tapOn: "Packed and ready"
+- extendedWaitUntil: { notVisible: "Packed and ready", timeout: 30000 }
+- tapOn: "Sign out"
+- extendedWaitUntil: { visible: "Username", timeout: 30000 }

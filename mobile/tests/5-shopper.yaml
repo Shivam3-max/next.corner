@@ -1,0 +1,5 @@
+appId: in.nextcorner.shop
+---
+- launchApp: { stopApp: false }
+- extendedWaitUntil: { visible: "(Your Runner is at your door|About .* min away)", timeout: 60000 }
+- takeScreenshot: s7-on-the-way

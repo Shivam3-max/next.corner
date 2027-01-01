@@ -1,0 +1,38 @@
+appId: in.nextcorner.shop
+---
+- launchApp: { clearState: true }
+- extendedWaitUntil: { visible: "Your corner shops, in minutes.*", timeout: 60000 }
+- takeScreenshot: s1-welcome
+- tapOn: "Area or pin code"
+- inputText: "1600"
+- extendedWaitUntil: { visible: ".*High Court.*", timeout: 20000 }
+- takeScreenshot: s2-pin-codes
+- inputText: "23"
+- tapOn: { text: ".*Sector 23.*", index: 0 }
+- extendedWaitUntil: { visible: "Next delivery|Delivery in", timeout: 45000 }
+- waitForAnimationToEnd
+- takeScreenshot: s3-home
+- openLink: nextcorner://item/2
+- tapOn: { text: "Open", optional: true }
+- extendedWaitUntil: { visible: "Add.*", timeout: 45000 }
+- tapOn: { text: "Add.*", index: 0 }
+- openLink: nextcorner://checkout
+- tapOn: { text: "Open", optional: true }
+- extendedWaitUntil: { visible: "Where should we bring it.*", timeout: 45000 }
+- tapOn: "House number and street"
+- inputText: "House 12, Demo Street"
+- tapOn: { text: "Done", optional: true }
+- tapOn: "Add"
+- extendedWaitUntil: { visible: "Where is your door.*", timeout: 10000 }
+- tapOn: "Use where I am now"
+- extendedWaitUntil: { visible: "Exact door point added", timeout: 45000 }
+- tapOn: "Your name"
+- inputText: "Demo Shopper"
+- tapOn: "Mobile number"
+- inputText: "9000000011"
+- tapOn: { text: "Done", optional: true }
+- takeScreenshot: s4-checkout
+- scrollUntilVisible: { element: "Place order.*", direction: DOWN }
+- tapOn: "Place order.*"
+- extendedWaitUntil: { visible: "Waiting for your stores", timeout: 45000 }
+- takeScreenshot: s5-ordered

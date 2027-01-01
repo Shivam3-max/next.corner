@@ -5,13 +5,17 @@ import { useEffect, useState } from "react";
 import { checkout, confirmCode, quote, requestCode } from "@/lib/actions";
 import { RULES, rupees } from "@/lib/config";
 import { useBag } from "./Bag";
+import type { Spot } from "@/lib/geo";
+import type { MapConf } from "@/lib/services";
+import DoorPoint from "./DoorPoint";
 import Pic from "./Pic";
 import Icon from "./Icons";
 type Q = Awaited<ReturnType<typeof quote>>;
-type Saved = { name: string; phone: string; address: string } | null;
-export default function CheckoutForm({ corner, city, slot, last, otp }: { corner: string; city: string; slot: { live: boolean; label: string }; last: Saved; otp: boolean }) {
+type Saved = { name: string; phone: string; address: string; lat: number | null; lng: number | null } | null;
+export default function CheckoutForm({ corner, city, slot, last, otp, near, map }: { near: Spot; map: MapConf; corner: string; city: string; slot: { live: boolean; label: string }; last: Saved; otp: boolean }) {
   const { bag, ready, set, clear, count } = useBag(), router = useRouter();
   const [q, setQ] = useState<Q | null>(null), [f, setF] = useState({ name: last?.name ?? "", phone: last?.phone ?? "", address: last?.address ?? "", note: "", pay: "upi" });
+  const [door, setDoor] = useState<Spot | null>(last?.lat && last.lng ? { lat: last.lat, lng: last.lng } : null);
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false), [placed, setPlaced] = useState(false), [codeSent, setSent] = useState(false), [code, setCode] = useState(""), [confirmed, setConfirmed] = useState(!otp);
   const ids = JSON.stringify(Object.fromEntries(Object.entries(bag).map(([k, v]) => [k, v.qty])));
   useEffect(() => { if (!ready) return; let live = true; quote(JSON.parse(ids)).then((x) => live && setQ(x), () => live && setErr("We couldn't load prices. Check your connection.")); return () => { live = false; }; }, [ids, ready]);
@@ -31,7 +35,7 @@ export default function CheckoutForm({ corner, city, slot, last, otp }: { corner
         }
         setConfirmed(true);
       }
-      const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total });
+      const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total, lat: door?.lat, lng: door?.lng });
       if (r.ok) { setPlaced(true); clear(); router.push("/orders/" + r.code); return; }
       setErr(r.error); setQ(await quote(JSON.parse(ids)));
     } catch { setErr("Something went wrong. Your order was not confirmed. Check Orders before trying again."); }
@@ -46,7 +50,8 @@ export default function CheckoutForm({ corner, city, slot, last, otp }: { corner
     <form className="checkout" onSubmit={submit}>
       <div><h1 className="h1">Checkout</h1>
         <section className="card"><h2>Where should we bring it?</h2><p className="mute">{corner}, {city}</p>
-          <label>House number and street<textarea required rows={2} value={f.address} onChange={up("address")} autoComplete="street-address" placeholder="House 1234, second floor, near the park" /></label>
+          <label>House number and street<textarea required rows={2} value={f.address} onChange={(e) => { up("address")(e); /* a new address must not keep the old door */ if (last?.lat && door?.lat === last.lat) setDoor(null); }} autoComplete="street-address" placeholder="House 1234, second floor, near the park" /></label>
+          <DoorPoint conf={map} at={door} near={near} set={setDoor} />
           <div className="two"><label>Your name<input required value={f.name} onChange={up("name")} autoComplete="name" /></label><label>Mobile number<input required inputMode="tel" value={f.phone} onChange={(e) => { up("phone")(e); setSent(false); setConfirmed(!otp); }} autoComplete="tel-national" /></label></div>
           {codeSent && !confirmed && <label>6-digit code sent to your phone<input required inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
           {codeSent && !confirmed && <button type="button" className="btn ghost sm" disabled={busy} onClick={resend}>Send a new code</button>}

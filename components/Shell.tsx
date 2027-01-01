@@ -10,6 +10,7 @@ import Policies from "./Policies";
 import ProductCard, { AddButton } from "./Product";
 import Pic from "./Pic";
 import Gate from "./Gate";
+import { appKind } from "@/lib/bridge";
 import Icon from "./Icons";
 import Logo from "./Logo";
 import { Sheet, useDialog } from "./Sheet";
@@ -24,7 +25,7 @@ function Search() {
   const [q, setQ] = useState(sp.get("q") || ""), [hint, setHint] = useState(0), [voice, setVoice] = useState(false), [hearing, setHearing] = useState(false);
   const t = useRef<ReturnType<typeof setTimeout>>(undefined), ear = useRef<Listener | null>(null);
   useEffect(() => { setQ(path === "/search" ? new URLSearchParams(location.search).get("q") || "" : ""); }, [path]);
-  useEffect(() => { setVoice("webkitSpeechRecognition" in window || "SpeechRecognition" in window); const i = setInterval(() => setHint((h) => (h + 1) % HINTS.length), 2600); return () => clearInterval(i); }, []);
+  useEffect(() => { setVoice(!appKind() && ("webkitSpeechRecognition" in window || "SpeechRecognition" in window)); const i = setInterval(() => setHint((h) => (h + 1) % HINTS.length), 2600); return () => clearInterval(i); }, []);
   const go = (v: string) => { const u = "/search?q=" + encodeURIComponent(v); if (path === "/search") router.replace(u); else router.push(u); };
   const listen = () => {
     if (hearing) { ear.current?.stop(); return; }
@@ -114,7 +115,7 @@ export default function Shell({ corner, slot, live, aisles, children }: { corner
     <>
       <Suspense fallback={<header className="top"><div className="wrap topin" /></header>}><Header corner={corner} slot={slot} live={live} aisles={aisles} openLoc={() => setLoc(true)} /></Suspense>
       <main className="wrap page">{children}</main>
-      <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Policies /><Link href="/credits">Photo credits</Link><Link href="/login">Staff sign in</Link></nav></div></footer>
+      <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Policies /><Link href="/credits">Credits</Link><Link href="/login" className="staffin">Staff sign in</Link></nav></div></footer>
       <ToTop />
       <div className="dock">
         {count > 0 && !quiet && <button className="bagbar" onClick={() => setOpen(true)}><span className="stack">{Object.values(bag).slice(-3).map(({ p }) => <i key={p.id}><Pic p={p} /></i>)}</span><span><b>{count} {count === 1 ? "item" : "items"} · {rupees(subtotal)}</b><small>from {storeCount === 1 ? "1 store" : `${storeCount} stores`}</small></span><span>View Bag<Icon n="right" s={18} /></span></button>}

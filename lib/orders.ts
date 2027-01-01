@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { all, get, run, tx } from "./db";
 import { RULES, deliverySlot } from "./config";
-import type { Order, Part, Item, Product } from "./types";
+import { metres, reach, spot } from "./geo";
+import type { Corner, Order, Part, Item, Product } from "./types";
 
 export class UserError extends Error {}
 const fail = (m: string): never => { throw new UserError(m); };
@@ -26,7 +27,7 @@ export function priceBag(cornerId: number, bag: Record<string, number>) {
   return { lines, subtotal, fee, total: subtotal + fee };
 }
 
-export type NewOrder = { customer: string; cornerId: number; bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string };
+export type NewOrder = { customer: string; cornerId: number; bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number };
 
 export function placeOrder(o: NewOrder): string {
   const name = o.name.trim(), phone = o.phone.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""), address = o.address.trim();
@@ -35,8 +36,10 @@ export function placeOrder(o: NewOrder): string {
   if (address.length < 8 || address.length > 300) fail("Please enter your full address.");
   if (o.pay !== "cash" && o.pay !== "upi") fail("Please choose how you will pay.");
   return tx(() => {
-    const corner = get<{ status: string }>("SELECT status FROM corners WHERE id=?", o.cornerId);
-    if (corner?.status !== "live") fail("This Corner is not open for orders yet.");
+    const corner = get<Corner>("SELECT * FROM corners WHERE id=?", o.cornerId);
+    if (corner?.status !== "live") return fail("This Corner is not open for orders yet.");
+    const door = spot(o.lat, o.lng);
+    if (door && metres(door, corner) > reach(corner.radius_m)) fail(`That point on the map is too far from ${corner.name}. Move it to your door, or remove it.`);
     const q = priceBag(o.cornerId, o.bag);
     if (!q.lines.length) fail("Your Bag is empty.");
     const gone = q.lines.find((l) => !l.available);
@@ -45,8 +48,8 @@ export function placeOrder(o: NewOrder): string {
     if (q.subtotal < RULES.minBag) fail(`The minimum Bag is ₹${RULES.minBag}.`);
     if (q.total !== o.expected) fail("A price changed. Please check the new total and order again.");
     const id = Number(run(
-      `INSERT INTO orders(customer,corner_id,name,phone,address,note,pay,subtotal,fee,total,status,otp,slot,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'placed',?,?,?)`,
-      o.customer, o.cornerId, name, phone, address, o.note.trim().slice(0, 200), o.pay, q.subtotal, q.fee, q.total,
+      `INSERT INTO orders(customer,corner_id,name,phone,address,note,pay,subtotal,fee,total,lat,lng,status,otp,slot,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'placed',?,?,?)`,
+      o.customer, o.cornerId, name, phone, address, o.note.trim().slice(0, 200), o.pay, q.subtotal, q.fee, q.total, door?.lat ?? null, door?.lng ?? null,
       String(randomInt(1000, 10000)), deliverySlot().label, Date.now()).lastInsertRowid);
     const code = "NC" + (1000 + id);
     run("UPDATE orders SET code=? WHERE id=?", code, id);

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Onest } from "next/font/google";
 import "./globals.css";
+import AppBridge from "@/components/AppBridge";
 import Installer from "@/components/Installer";
 import { ThemeWatch } from "@/components/Theme";
 import { THEME_SCRIPT } from "@/lib/theme";
@@ -16,5 +17,5 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: "#2434d6", width: "device-width", initialScale: 1, viewportFit: "cover" };
 export default function Root({ children }: { children: React.ReactNode }) {
-  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head><body className={font.variable}>{children}<Installer /><ThemeWatch /></body></html>;
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head><body className={font.variable}>{children}<Installer /><ThemeWatch /><AppBridge /></body></html>;
 }

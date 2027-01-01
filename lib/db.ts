@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS store_fees(id INTEGER PRIMARY KEY, store_id INTEGER R
 CREATE TABLE IF NOT EXISTS fee_orders(rzp_order TEXT PRIMARY KEY, store_id INTEGER REFERENCES stores(id), rupees INTEGER, created_at INTEGER, fee_id INTEGER);
 CREATE INDEX IF NOT EXISTS store_fees_store ON store_fees(store_id);
 CREATE TABLE IF NOT EXISTS applications(id INTEGER PRIMARY KEY, corner_id INTEGER, area TEXT, shop TEXT, owner TEXT, phone TEXT, cat TEXT, status TEXT DEFAULT 'new', created_at INTEGER);
+CREATE TABLE IF NOT EXISTS runner_spots(runner_id INTEGER PRIMARY KEY REFERENCES runners(id), lat REAL, lng REAL, at INTEGER);
+CREATE TABLE IF NOT EXISTS trackers(token TEXT PRIMARY KEY, runner_id INTEGER REFERENCES runners(id), expires INTEGER);
+CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, app TEXT CHECK(app IN('shopper','partner')), customer TEXT, staff_id INTEGER, session TEXT, seen INTEGER);
+CREATE TABLE IF NOT EXISTS accounts(phone TEXT PRIMARY KEY, customer TEXT UNIQUE, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS links(device TEXT PRIMARY KEY, customer TEXT);
 `;
 
 function passcode(name: string, demo: string) {
@@ -101,6 +106,7 @@ function open() {
   addColumn(d, "products", "master_id TEXT");
   addColumn(d, "staff", "off INTEGER DEFAULT 0");
   addColumn(d, "order_stores", "payout_id INTEGER");
+  for (const c of ["lat REAL", "lng REAL"]) { addColumn(d, "stores", c); addColumn(d, "orders", c); }
   for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);
   d.exec("UPDATE orders SET paid_at=delivered_at,paid_how=pay WHERE status='delivered' AND paid_at IS NULL");
   d.exec("BEGIN IMMEDIATE");

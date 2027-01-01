@@ -1,0 +1,14 @@
+appId: in.nextcorner.partner
+---
+- launchApp: { stopApp: false }
+- tapOn: "Runner"
+- tapOn: "Username"
+- inputText: "runner-23"
+- tapOn: "Passcode"
+- inputText: "corner-runner-23"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Collected", timeout: 45000 }
+- tapOn: "Collected"
+- extendedWaitUntil: { visible: "Your live location is shared.*", timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: p3-trip

@@ -6,7 +6,10 @@ import Refresh from "@/components/Refresh";
 import PayOnline from "@/components/PayOnline";
 import Qr from "@/components/Qr";
 import { finishPay, startPay } from "@/lib/actions";
-import { payOrdersOnline } from "@/lib/services";
+import GMap, { type MapPoint } from "@/components/GMap";
+import { distance, metres, ridingMinutes, spot } from "@/lib/geo";
+import { mapConf, payOrdersOnline } from "@/lib/services";
+import { runnerSpot } from "@/lib/track";
 import { settings, upiLink } from "@/lib/settings";
 import { LIVE_SLOT, rupees } from "@/lib/config";
 import { all, get } from "@/lib/db";
@@ -24,10 +27,16 @@ export default async function Page({ params }: { params: Promise<{ code: string 
   const swaps = new Map(all<{ order_item_id: number; status: string }>("SELECT w.order_item_id,w.status FROM swaps w JOIN order_items i ON i.id=w.order_item_id JOIN order_stores x ON x.id=i.order_store_id WHERE x.order_id=?", o.id).map((w) => [w.order_item_id, w.status]));
   const paynow = o.status === "on_the_way" && !o.paid_at, upi = paynow && o.pay === "upi" ? upiLink(settings(), o.total, o.code) : null;
   const canSwap = o.status === "delivered" && Date.now() - (o.delivered_at ?? 0) < 864e5;
+  // The Runner is shown only while this order is on its way, never while they serve someone else.
+  const out = o.status === "on_the_way", rider = out ? runnerSpot(o.runner_id) : null, door = spot(o.lat, o.lng), far = rider && door ? metres(rider, door) : null, conf = out ? mapConf() : null;
+  const points: MapPoint[] = [...(door ? [{ ...door, id: "home", kind: "home" as const, label: "Your door" }] : []), ...(rider ? [{ lat: rider.lat, lng: rider.lng, id: "runner", kind: "runner" as const, label: "Your Runner" }] : [])];
   return (
     <div className="track">{active && <Refresh every={4000} />}
       <div><section className={"trackhead " + o.status} aria-live="polite"><small>Order {o.code}{active ? ` · ${o.slot}` : ""}</small><h1>{HEAD[o.status][0]}</h1><p>{o.status === "placed" && o.slot !== LIVE_SLOT ? "Stores open at 8 am and will confirm then." : HEAD[o.status][1]}</p>
         {at >= 0 && <ol className="steps">{["Placed", "Packing", "On the way", "Delivered"].map((s, i) => <li key={s} className={i <= at ? "done" : ""}><i>{i <= at && <Icon n="check" s={14} />}</i>{s}</li>)}</ol>}</section>
+        {out && <section className="card livemap"><div className="shead"><h2>{far === null ? rider ? "Your Runner is moving" : "Your Runner has every bag" : far < 120 ? "Your Runner is at your door" : `About ${ridingMinutes(far)} min away`}</h2>{far !== null && far >= 120 && <span className="pill on_the_way">{distance(far)}</span>}</div>
+          {conf && points.length > 0 && <GMap conf={conf} centre={points[points.length - 1]} points={points} label="Map of your Runner and your door" />}
+          <p className="mute">{rider ? "Updates every few seconds." : "Their position shows here when their phone shares it."}</p></section>}
         {parts.map((p) => <section className="card" key={p.id}><div className="shead"><h2>{p.store_name}</h2><span className={"pill " + p.status}>{PART[p.status]}</span></div>
           {p.items.map((i) => <div className={"bagline" + (i.ok && p.status !== "rejected" ? "" : " gone")} key={i.id}><span className="thumb"><Pic p={i} /></span><span className="grow"><b>{i.name}</b><small>{i.qty} × {i.unit}{i.ok && p.status !== "rejected" ? "" : " · not available, not charged"}</small></span>
             {canSwap && i.ok === 1 && p.status !== "rejected" ? <SwapButton itemId={i.id} status={swaps.get(i.id)} /> : <b>{rupees(i.price * i.qty)}</b>}</div>)}</section>)}</div>

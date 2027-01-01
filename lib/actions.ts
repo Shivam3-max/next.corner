@@ -1,5 +1,6 @@
 "use server";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { randomInt } from "node:crypto";
@@ -8,9 +9,14 @@ import { CATEGORIES } from "./catalog";
 import { RULES } from "./config";
 import * as O from "./orders";
 import * as M from "./money";
-import { alertStore, geocode, otpRequired, payOrdersOnline, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
+import { forget, joinAccount, phoneOf } from "./account";
+import { metres, spot } from "./geo";
+import { pinIn, pinInfo, placeLine } from "./pins";
+import { TOKEN, tellProgress, tellRunners, tellShopper, tellStore } from "./push";
+import { newTracker, onTrip, saveSpot } from "./track";
+import { alertStore, geocode, otpRequired, pinAt, reviewCode, payOrdersOnline, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
 import { saveSettings, upiOk, type Settings } from "./settings";
-import { cookieOpts, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
+import { cookieOpts, device, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
 import { importSheet, type Preview } from "./sheet";
 import { listReady, readyPic, type Pick as Picked } from "./ready";
 import { dropPhoto, savePhoto } from "./photos";
@@ -26,24 +32,26 @@ async function guard(fn: () => unknown): Promise<Result> {
 }
 
 /* ---------- location ---------- */
-const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r;
-  return Math.hypot(x, y) * 6371000;
-};
-export type Found = { state: "live" | "soon"; slug: string; name: string } | { state: "none"; area: string };
+/** `area` is a line people recognise, like "Zirakpur, Mohali, Punjab 140603". It is empty when we only have a map point we can't name. */
+export type Found = { state: "live" | "soon"; slug: string; name: string } | { state: "none"; area: string } | { state: "bad" };
 
-export async function findCorner(input: { q?: string; lat?: number; lng?: number }): Promise<Found> {
+export async function findCorner(input: { q?: string; place?: string; lat?: number; lng?: number }): Promise<Found> {
   const corners = all<Corner>("SELECT * FROM corners");
   const q = str(input.q, 120).toLowerCase().replace(/\s+/g, " ");
   let hit: Corner | undefined;
-  let point = Number.isFinite(input.lat) && Number.isFinite(input.lng) ? { lat: input.lat!, lng: input.lng! } : null;
+  let point = spot(input.lat, input.lng), pin = pinIn(q), line = pin ? placeLine(pin, str(input.place, 120)) : null;
+  // "560001" is a complete answer. A made-up pin code should say so, not join the waitlist.
+  if (pin && !line && q.replace(/\s/g, "") === pin) return { state: "bad" };
   if (q) {
     hit = corners.find((c) => (JSON.parse(c.pins) as string[]).some((p) => q.includes(p)))
       ?? corners.find((c) => c.aliases.split("|").some((a) => (/^\d+$/.test(a) ? q === a : new RegExp(`\\b${a}\\b`).test(q))));
-    if (!hit) point = await geocode(q);
+    if (!hit && !line) point = await geocode(q);
   }
   if (!hit && point) hit = corners.map((c) => ({ c, d: metres(point!, c) })).filter((x) => x.d <= x.c.radius_m).sort((a, b) => a.d - b.d)[0]?.c;
-  if (!hit) return { state: "none", area: q || "My current location" };
+  if (!hit) {
+    if (!line && point) { pin = await pinAt(point.lat, point.lng); line = pin ? placeLine(pin) : null; }
+    return { state: "none", area: line ?? str(input.q, 120) };
+  }
   if (hit.status === "live") (await cookies()).set("nc_corner", hit.slug, cookieOpts(31536000));
   return { state: hit.status, slug: hit.slug, name: hit.name };
 }
@@ -60,47 +68,54 @@ export async function quote(bag: Record<string, number>) {
   const c = await myCorner();
   return O.priceBag(c?.id ?? -1, bag && typeof bag === "object" ? bag : {});
 }
-export async function requestCode(phone: string): Promise<Result & { known?: boolean }> {
+export async function requestCode(phone: string, signIn = false): Promise<Result & { known?: boolean }> {
   if (!otpRequired()) return { ok: true, known: true };
   const p = cleanPhone(phone), me = await ensureShopper();
   if (!phoneOk(p)) return { ok: false, error: "Please enter a valid 10-digit mobile number." };
   // A number confirmed on this phone before is not asked again.
-  if (get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", me, p)) return { ok: true, known: true };
-  const key = "otp:" + p, hour = Date.now() - 36e5;
+  if (!signIn && (phoneOf(me) === p || get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", me, p))) return { ok: true, known: true };
+  const fixed = reviewCode(p), key = "otp:" + p, hour = Date.now() - 36e5;
   // Every SMS costs money, so one busy hour can't run up an unlimited bill.
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key LIKE 'otp:%' AND at>?", hour)!.n >= RULES.otpPerHour) return { ok: false, error: "We can't send codes right now. Please try again in an hour." };
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, hour)!.n >= 4) return { ok: false, error: "Too many codes requested. Try again in an hour." };
   run("INSERT INTO attempts VALUES(?,?)", key, Date.now());
-  const code = String(randomInt(100000, 1000000));
+  const code = fixed ?? String(randomInt(100000, 1000000));
   if (!(await sendOtp(p, code))) return { ok: false, error: "We couldn't send the code. Please try again." };
   run("INSERT INTO phone_codes(customer,phone,hash,expires,tries,verified) VALUES(?,?,?,?,0,0) ON CONFLICT(customer) DO UPDATE SET phone=excluded.phone,hash=excluded.hash,expires=excluded.expires,tries=0,verified=0", me, p, sha(code), Date.now() + 6e5);
   return { ok: true };
 }
-export async function confirmCode(phone: string, code: string): Promise<Result> {
+/** `signIn` is the sign-in form on the account page. At checkout the same step also opens an account the first time. */
+export async function confirmCode(phone: string, code: string, signIn = false): Promise<Result> {
   const me = await ensureShopper(), row = get<{ phone: string; hash: string; expires: number; tries: number }>("SELECT * FROM phone_codes WHERE customer=?", me);
   if (!row || row.phone !== cleanPhone(phone) || row.expires < Date.now() || row.tries >= 5) return { ok: false, error: "That code has expired. Request a new one." };
   if (row.hash !== sha(str(code, 6))) { run("UPDATE phone_codes SET tries=tries+1 WHERE customer=?", me); return { ok: false, error: "That code is not right." }; }
-  run("UPDATE phone_codes SET verified=1 WHERE customer=?", me);
+  const who = joinAccount((await device())!, me, row.phone, signIn === true);
+  if (who === me) run("UPDATE phone_codes SET verified=1 WHERE customer=?", me);
+  else run("DELETE FROM phone_codes WHERE customer=?", me);
+  if (signIn) revalidatePath("/", "layout");
   return { ok: true };
 }
-export async function checkout(f: { bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string }): Promise<Result> {
+export async function checkout(f: { bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number }): Promise<Result> {
   const c = await myCorner();
   if (!c) return { ok: false, error: "Choose your Corner first." };
   const customer = await ensureShopper();
-  if (otpRequired() && !get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", customer, cleanPhone(f.phone)))
+  if (otpRequired() && phoneOf(customer) !== cleanPhone(f.phone) && !get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", customer, cleanPhone(f.phone)))
     return { ok: false, error: "Please confirm your mobile number first." };
   if (get<{ n: number }>("SELECT count(*) n FROM orders WHERE customer=? AND status IN('placed','packing')", customer)!.n >= 5)
     return { ok: false, error: "You already have 5 orders in progress." };
   let code = "";
-  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay) }); });
+  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay), lat: f.lat, lng: f.lng }); });
   if (!r.ok) return r;
-  const phones = all<{ phone: string | null }>("SELECT s.phone FROM order_stores x JOIN stores s ON s.id=x.store_id JOIN orders o ON o.id=x.order_id WHERE o.code=?", code);
-  await Promise.all(phones.map((p) => alertStore(p.phone, code)));
+  const shops = all<{ id: number; phone: string | null; oid: number; n: number }>("SELECT s.id,s.phone,o.id oid,(SELECT sum(qty) FROM order_items WHERE order_store_id=x.id) n FROM order_stores x JOIN stores s ON s.id=x.store_id JOIN orders o ON o.id=x.order_id WHERE o.code=?", code);
+  // Alerts go out after the shopper already has their order page.
+  after(() => Promise.all([...shops.flatMap((s) => [alertStore(s.phone, code), tellStore(s.id, { title: "New order " + code, body: `${s.n} item${s.n === 1 ? "" : "s"}. Accept it within 2 minutes.`, url: "/store", loud: true })]),
+    tellRunners(shops[0].oid, { title: "New order " + code, body: `${shops.length} store${shops.length === 1 ? "" : "s"} to collect from.`, url: "/runner" })]));
   return { ok: true, code };
 }
 export async function cancelOrder(code: string) {
   const me = await shopper();
   const r = await guard(() => O.cancelByCustomer(str(code, 20), me ?? ""));
+  if (r.ok) { const l = all<{ store_id: number }>("SELECT x.store_id FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE o.code=?", str(code, 20)); after(() => Promise.all(l.map((s) => tellStore(s.store_id, { title: `Order ${str(code, 20)} cancelled`, body: "The shopper cancelled it. Don't pack it.", url: "/store" })))); }
   revalidatePath("/orders", "layout"); return r;
 }
 export async function askStore(storeId: number, body: string): Promise<Result> {
@@ -145,18 +160,29 @@ export async function login(_: unknown, fd: FormData): Promise<{ error: string }
 const DUMMY = hashPass("no such account");
 export async function logout() {
   const jar = await cookies(), t = jar.get("nc_staff")?.value;
-  if (t) run("DELETE FROM sessions WHERE token=?", sha(t));
+  if (t) { run("DELETE FROM devices WHERE session=?", sha(t)); run("DELETE FROM trackers WHERE runner_id IN(SELECT s.ref_id FROM sessions x JOIN staff s ON s.id=x.staff_id WHERE x.token=? AND s.role='runner')", sha(t)); run("DELETE FROM sessions WHERE token=?", sha(t)); }
   jar.delete("nc_staff"); redirect("/login");
 }
+
+/** Runs one step on an order, then tells the shopper if that moved it forward. */
+async function moved(orderId: number | undefined, fn: () => unknown): Promise<Result> {
+  const at = () => get<{ status: string }>("SELECT status FROM orders WHERE id=?", orderId ?? 0)?.status, was = at(), r = await guard(fn);
+  if (r.ok && orderId && at() !== was) after(() => tellProgress(orderId));
+  return r;
+}
+const orderOfPart = (id: number) => get<{ order_id: number }>("SELECT order_id FROM order_stores WHERE id=?", id)?.order_id;
+
 
 export async function stepOrder(partId: number, to: "accepted" | "ready" | "rejected") {
   const s = await needStaff("store");
   if (!["accepted", "ready", "rejected"].includes(to)) return { ok: false, error: "Unknown step." } as Result;
-  const r = await guard(() => O.storeStep(Number(partId), s.ref_id, to)); revalidatePath("/store"); return r;
+  const oid = orderOfPart(Number(partId)), r = await moved(oid, () => O.storeStep(Number(partId), s.ref_id, to));
+  if (r.ok && to === "ready" && oid) { const n = get<{ name: string; code: string }>("SELECT s.name,o.code FROM stores s,orders o WHERE s.id=? AND o.id=?", s.ref_id, oid)!; after(() => tellRunners(oid, { title: "Bag ready at " + n.name, body: `Order ${n.code} is packed.`, url: "/runner", loud: true })); }
+  revalidatePath("/store"); return r;
 }
 export async function markUnavailable(itemId: number) {
   const s = await needStaff("store");
-  const r = await guard(() => O.itemUnavailable(Number(itemId), s.ref_id)); revalidatePath("/store"); return r;
+  const r = await moved(get<{ order_id: number }>("SELECT x.order_id FROM order_items i JOIN order_stores x ON x.id=i.order_store_id WHERE i.id=?", Number(itemId))?.order_id, () => O.itemUnavailable(Number(itemId), s.ref_id)); revalidatePath("/store"); return r;
 }
 /** A store may edit only itself. Admin may edit any store, to help it join. */
 async function shopFor(storeId: number) {
@@ -229,7 +255,10 @@ export async function setPaused(paused: boolean) {
 export async function replyQuestion(id: number, reply: string): Promise<Result> {
   const s = await needStaff("store"), text = str(reply, 300);
   if (!text) return { ok: false, error: "Write a reply first." };
-  run("UPDATE questions SET reply=? WHERE id=? AND store_id=?", text, Number(id), s.ref_id); revalidatePath("/store/messages"); return { ok: true };
+  run("UPDATE questions SET reply=? WHERE id=? AND store_id=?", text, Number(id), s.ref_id);
+  const q = get<{ customer: string; name: string; slug: string }>("SELECT q.customer,t.name,t.slug FROM questions q JOIN stores t ON t.id=q.store_id WHERE q.id=? AND q.store_id=?", Number(id), s.ref_id);
+  if (q) after(() => tellShopper(q.customer, { title: q.name + " replied", body: "Tap to read the answer.", url: "/stores/" + q.slug }));
+  revalidatePath("/store/messages"); return { ok: true };
 }
 export async function closeSwap(id: number) {
   const s = await needStaff("store");
@@ -237,15 +266,17 @@ export async function closeSwap(id: number) {
 }
 export async function runnerPick(partId: number) {
   const s = await needStaff("runner");
-  const r = await guard(() => O.pickUp(Number(partId), s.ref_id)); revalidatePath("/runner"); return r;
+  const r = await moved(orderOfPart(Number(partId)), () => O.pickUp(Number(partId), s.ref_id)); revalidatePath("/runner"); return r;
 }
 export async function runnerDeliver(orderId: number, otp: string, how = "", ref = "") {
   const s = await needStaff("runner");
-  const r = await guard(() => O.deliver(Number(orderId), s.ref_id, str(otp, 4), str(how, 10), str(ref, 40))); revalidatePath("/runner", "layout"); return r;
+  const r = await moved(Number(orderId), () => O.deliver(Number(orderId), s.ref_id, str(otp, 4), str(how, 10), str(ref, 40)));
+  if (r.ok && !onTrip(s.ref_id)) run("DELETE FROM runner_spots WHERE runner_id=?", s.ref_id);
+  revalidatePath("/runner", "layout"); return r;
 }
 export async function adminCancel(orderId: number) {
   await needStaff("admin");
-  const r = await guard(() => O.cancelByAdmin(Number(orderId))); revalidatePath("/admin"); return r;
+  const r = await moved(Number(orderId), () => O.cancelByAdmin(Number(orderId))); revalidatePath("/admin"); return r;
 }
 export async function adminResetCode(orderId: number) {
   await needStaff("admin"); run("UPDATE orders SET otp_tries=0 WHERE id=?", Number(orderId)); revalidatePath("/admin");
@@ -290,7 +321,7 @@ export async function resetPasscode(staffId: number): Promise<Opened> {
   const s = get<{ username: string }>("SELECT username FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
   if (!s) return { ok: false, error: "Account not found." };
   const passcode = newPasscode(), pass = hashPass(passcode);
-  tx(() => { run("UPDATE staff SET pass=? WHERE id=?", pass, Number(staffId)); run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); run("DELETE FROM attempts WHERE key=?", "login:" + s.username); });
+  tx(() => { run("UPDATE staff SET pass=? WHERE id=?", pass, Number(staffId)); run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); run("DELETE FROM devices WHERE staff_id=?", Number(staffId)); run("DELETE FROM attempts WHERE key=?", "login:" + s.username); });
   return { ok: true, username: s.username, passcode };
 }
 export async function addRunner(cornerId: number, name: string): Promise<Opened> {
@@ -309,7 +340,8 @@ export async function addCorner(f: { name: string; city: string; pin: string; la
   const name = str(f.name, 40), city = str(f.city, 40), pin = str(f.pin, 6), lat = Number(f.lat), lng = Number(f.lng);
   if (name.length < 2 || city.length < 2) return { ok: false, error: "Enter the area and city." };
   if (!/^[1-9]\d{5}$/.test(pin)) return { ok: false, error: "Enter a 6-digit pin code." };
-  if (!(lat > 6 && lat < 38 && lng > 68 && lng < 98)) return { ok: false, error: "Enter the map point (latitude and longitude) in India." };
+  if (!pinInfo(pin)) return { ok: false, error: "We can't find that pin code. Please check it." };
+  if (!spot(lat, lng)) return { ok: false, error: "Set the centre point first." };
   if (all<Corner>("SELECT pins FROM corners").some((c) => c.pins.includes(pin))) return { ok: false, error: "A Corner already covers that pin code." };
   const slug = slugify(name + "-" + city), alias = name.toLowerCase().replace(/[^a-z0-9 ]/g, "");
   if (get("SELECT 1 x FROM corners WHERE slug=?", slug)) return { ok: false, error: "That Corner already exists." };
@@ -324,6 +356,46 @@ export async function setCornerLive(id: number): Promise<Result> {
   const c = get<{ s: number; r: number }>("SELECT (SELECT count(*) FROM stores WHERE corner_id=?1) s,(SELECT count(*) FROM runners WHERE corner_id=?1) r", Number(id))!;
   if (!c.s || !c.r) return { ok: false, error: "A Corner needs at least one store and one Runner before it opens." };
   run("UPDATE corners SET status='live' WHERE id=?", Number(id)); revalidatePath("/admin/growth"); return { ok: true };
+}
+
+/* ---------- map points, phones and accounts ---------- */
+const TOO_FAR = 25000;
+export async function setStoreSpot(storeId: number, lat: number, lng: number): Promise<Result> {
+  const r = await guard(async () => {
+    const id = await shopFor(storeId), p = spot(lat, lng), c = get<Corner>("SELECT c.* FROM corners c JOIN stores s ON s.corner_id=c.id WHERE s.id=?", id)!;
+    if (!p) throw new O.UserError("That point is not in India.");
+    if (metres(p, c) > TOO_FAR) throw new O.UserError(`That point is far from ${c.name}. Stand in your shop and try again.`);
+    run("UPDATE stores SET lat=?,lng=? WHERE id=?", p.lat, p.lng, id);
+  });
+  if (r.ok) refreshShop(); return r;
+}
+export async function setCornerSpot(id: number, lat: number, lng: number, radius: number): Promise<Result> {
+  await needStaff("admin");
+  const p = spot(lat, lng), m = Math.round(Number(radius));
+  if (!p) return { ok: false, error: "That point is not in India." };
+  if (!(m >= 300 && m <= 5000)) return { ok: false, error: "Choose a size between 300 m and 5 km." };
+  run("UPDATE corners SET lat=?,lng=?,radius_m=? WHERE id=?", p.lat, p.lng, m, Number(id)); revalidatePath("/admin", "layout"); return { ok: true };
+}
+/** From the Runner's open page. Says whether to keep sending. */
+export async function runnerHere(lat: number, lng: number): Promise<boolean> { const s = await staff("runner"); return !!s && saveSpot(s.ref_id, lat, lng); }
+export async function trackerPass(): Promise<string | null> { const s = await staff("runner"); return s && onTrip(s.ref_id) ? newTracker(s.ref_id) : null; }
+/** An app gives us its alert address. The partner app is tied to the staff login, the shopper app to the shopper. */
+export async function saveDevice(token: string, app: string): Promise<void> {
+  if (!TOKEN.test(str(token, 100))) return;
+  const jar = await cookies(), s = app === "partner" ? (await staff("store")) ?? (await staff("runner")) : null;
+  if (app === "partner" ? !s : app !== "shopper") return;
+  run("INSERT INTO devices VALUES(?,?,?,?,?,?) ON CONFLICT(token) DO UPDATE SET app=excluded.app,customer=excluded.customer,staff_id=excluded.staff_id,session=excluded.session,seen=excluded.seen", token, app, s ? null : await ensureShopper(), s?.id ?? null, s ? sha(jar.get("nc_staff")!.value) : null, Date.now());
+}
+export async function signOutShopper(token?: string) {
+  if (token) run("DELETE FROM devices WHERE token=? AND customer=?", str(token, 100), (await shopper()) ?? "");
+  (await cookies()).delete("nc_shopper"); revalidatePath("/", "layout");
+}
+export async function deleteMe(): Promise<Result> {
+  const me = await shopper();
+  if (!me) return { ok: true };
+  const r = await guard(() => forget(me));
+  if (r.ok) { (await cookies()).delete("nc_shopper"); revalidatePath("/", "layout"); }
+  return r;
 }
 
 /* ---------- money ---------- */
@@ -387,7 +459,7 @@ export async function setLogin(staffId: number, off: boolean): Promise<Result> {
   if (!s) return { ok: false, error: "Login not found." };
   tx(() => {
     run("UPDATE staff SET off=? WHERE id=?", off ? 1 : 0, Number(staffId));
-    if (off) { run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); if (s.role === "store") run("UPDATE stores SET paused=1 WHERE id=?", s.ref_id); }
+    if (off) { run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); run("DELETE FROM devices WHERE staff_id=?", Number(staffId)); if (s.role === "store") run("UPDATE stores SET paused=1 WHERE id=?", s.ref_id); }
   });
   revalidatePath("/admin", "layout"); return { ok: true };
 }
