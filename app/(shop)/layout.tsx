@@ -9,5 +9,5 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   if (!c) return children; // the home page shows the welcome screen; other pages redirect to it
   const s = deliverySlot(), items = onSale(c.id);
   const aisles = TABS.filter((t) => t.key === "all" || items.some((p) => inTab(t, p))).map((t) => t.key);
-  return <BagProvider corner={c.slug}><Shell corner={c.name} slot={s.label} live={s.live} aisles={aisles}>{children}</Shell></BagProvider>;
+  return <BagProvider corner={c.slug}><Shell corner={c.name} slot={s.label} live={s.live} demo={!!c.demo} aisles={aisles}>{children}</Shell></BagProvider>;
 }

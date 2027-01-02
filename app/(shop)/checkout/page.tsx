@@ -10,5 +10,5 @@ export const metadata = { title: "Checkout" };
 export default async function Page() {
   const c = await needCorner();
   const last = get<{ name: string; phone: string; address: string; lat: number | null; lng: number | null }>("SELECT name,phone,address,lat,lng FROM orders WHERE customer=? AND corner_id=? ORDER BY id DESC LIMIT 1", (await shopper()) ?? "", c.id);
-  return <CheckoutForm near={{ lat: c.lat, lng: c.lng }} map={mapConf()} corner={c.name} city={areaOf(c)} slot={deliverySlot()} last={last ?? null} otp={otpRequired()} />;
+  return <CheckoutForm near={{ lat: c.lat, lng: c.lng }} map={c.demo ? null : mapConf()} corner={c.name} city={areaOf(c)} slot={deliverySlot()} last={last ?? null} otp={otpRequired() && !c.demo} />;
 }

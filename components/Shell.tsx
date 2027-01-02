@@ -111,12 +111,13 @@ function ToTop() {
   return on ? <button className="totop" onClick={() => scrollTo({ top: 0, behavior: "smooth" })}><Icon n="up" s={17} />Back to top</button> : null;
 }
 
-export default function Shell({ corner, slot, live, aisles, children }: { corner: string; slot: string; live: boolean; aisles: string[]; children: React.ReactNode }) {
+export default function Shell({ corner, slot, live, demo, aisles, children }: { corner: string; slot: string; live: boolean; demo: boolean; aisles: string[]; children: React.ReactNode }) {
   const { bag, count, subtotal, open, setOpen, storeCount } = useBag();
   const [loc, setLoc] = useState(false), path = usePathname();
   const on = (h: string) => (h === "/" ? path === "/" : path.startsWith(h)) ? "on" : "", quiet = path === "/checkout";
   return (
     <>
+      {demo && <p className="demostrip">Demo. Nothing is charged or delivered.</p>}
       <Suspense fallback={<header className="top"><div className="wrap topin" /></header>}><Header corner={corner} slot={slot} live={live} aisles={aisles} openLoc={() => setLoc(true)} /></Suspense>
       <main className="wrap page">{children}</main>
       <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Policies /><Link href="/credits">Credits</Link><Link href="/login" className="staffin">Staff sign in</Link></nav></div></footer>

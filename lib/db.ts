@@ -108,6 +108,7 @@ function open() {
   // Shops from before this rule were already approved by Admin, so they stay visible.
   if (addColumn(d, "stores", "listed INTEGER NOT NULL DEFAULT 0")) d.exec("UPDATE stores SET listed=1");
   for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);
+  addColumn(d, "corners", "demo INTEGER NOT NULL DEFAULT 0");
   d.exec("UPDATE orders SET paid_at=delivered_at,paid_how=pay WHERE status='delivered' AND paid_at IS NULL");
   d.exec("BEGIN IMMEDIATE");
   try {

@@ -1,5 +1,5 @@
 import type { Hours } from "./hours";
-export type Corner = { id: number; slug: string; name: string; city: string; pins: string; aliases: string; lat: number; lng: number; radius_m: number; status: "live" | "soon" };
+export type Corner = { id: number; slug: string; name: string; city: string; pins: string; aliases: string; lat: number; lng: number; radius_m: number; status: "live" | "soon"; demo: number };
 export type Store = { id: number; corner_id: number; slug: string; name: string; cat: string; tagline: string; color: string; photo: string | null; paused: number; lat: number | null; lng: number | null } & Hours;
 export type Product = { id: number; store_id: number; cat: string; sub: string; name: string; unit: string; mrp: number; price: number; art: string; color: string; photo: string | null; in_stock: number; store_name: string; store_slug: string; paused: number; master_id: string | null; options?: Product[];
   /** "Opens 10 am tomorrow" while the shop is shut. It can still be ordered for then. */

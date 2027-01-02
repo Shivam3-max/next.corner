@@ -89,8 +89,9 @@ export const voidHandover = (id: number) => { if (!run("UPDATE handovers SET voi
 
 /* ---------- what shops pay NextCorner ---------- */
 export type Fee = { id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number | null; ends: number | null; created_at: number; voided_at: number | null };
-export const receiptNo = (id: number) => "NCR-" + String(id).padStart(4, "0");
-export const feesOf = (storeId: number) => all<Fee>("SELECT * FROM store_fees WHERE store_id=? ORDER BY id DESC LIMIT 12", storeId);
+/** Demo receipts are numbered below zero, so real receipt numbers never skip. */
+export const receiptNo = (id: number) => (id < 0 ? "DEMO-" : "NCR-") + String(Math.abs(id)).padStart(4, "0");
+export const feesOf = (storeId: number) => all<Fee>("SELECT * FROM store_fees WHERE store_id=? ORDER BY abs(id) DESC LIMIT 12", storeId);
 /** The dates on a receipt. A month paid for before the shop opens has none yet. */
 export const covers = (f: Pick<Fee, "starts" | "ends">) => (f.starts && f.ends ? `${day(f.starts)} to ${day(f.ends - 1)}` : "One month from the day the shop opens");
 export type FeeState = { state: "never" | "waiting" | "ok" | "soon" | "over" | "closed"; ends: number | null };
@@ -111,7 +112,8 @@ export function recordFee(storeId: number, method: string, ref: string, now = Da
 function addFee(storeId: number, amount: number, method: string, ref: string, now = Date.now()) {
   if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");
   if (method === "online" && get("SELECT 1 x FROM store_fees WHERE ref=? AND method='online' AND voided_at IS NULL", ref.trim())) fail("That reference number is already on another receipt.");
-  const id = Number(run("INSERT INTO store_fees(store_id,amount,method,ref,created_at) VALUES(?,?,?,?,?)", storeId, amount, method, ref.trim().slice(0, 60), now).lastInsertRowid);
+  const demo = get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND c.demo=1", storeId);
+  const id = Number(run("INSERT INTO store_fees(id,store_id,amount,method,ref,created_at) VALUES(?,?,?,?,?,?)", demo ? Math.min(0, get<{ i: number | null }>("SELECT min(id) i FROM store_fees")!.i ?? 0) - 1 : null, storeId, amount, method, ref.trim().slice(0, 60), now).lastInsertRowid);
   startFees(storeId, now);
   return id;
 }
@@ -120,7 +122,7 @@ function addFee(storeId: number, amount: number, method: string, ref: string, no
     Otherwise the month starts today, but only once the shop is approved and its Corner is open. */
 export function startFees(storeId: number, now = Date.now()) {
   const open = !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND s.listed=1 AND c.status='live'", storeId);
-  for (const f of all<{ id: number }>("SELECT id FROM store_fees WHERE store_id=? AND starts IS NULL AND voided_at IS NULL ORDER BY id", storeId)) {
+  for (const f of all<{ id: number }>("SELECT id FROM store_fees WHERE store_id=? AND starts IS NULL AND voided_at IS NULL ORDER BY abs(id)", storeId)) {
     const end = paidUntil(storeId), running = end !== null && closesAt(end) > now;
     if (!running && !open) return;
     const starts = running ? end : dayStart(now);
@@ -138,7 +140,7 @@ export const markFeePaid = (rzpOrder: string, paymentId: string) => tx(() => {
 export const voidFee = (id: number) => tx(() => {
   const f = get<Fee>("SELECT * FROM store_fees WHERE id=? AND voided_at IS NULL", id);
   if (!f) return fail("Receipt not found.");
-  if (get("SELECT 1 x FROM store_fees WHERE store_id=? AND id>? AND voided_at IS NULL", f.store_id, id)) fail("Cancel this shop's newer receipt first.");
+  if (get("SELECT 1 x FROM store_fees WHERE store_id=? AND abs(id)>abs(?) AND voided_at IS NULL", f.store_id, id)) fail("Cancel this shop's newer receipt first.");
   run("UPDATE store_fees SET voided_at=? WHERE id=?", Date.now(), id);
 });
 
@@ -153,5 +155,5 @@ export const markOnline = (rzpOrder: string, paymentId: string, paise: number | 
   run("UPDATE orders SET paid_at=?,paid_how='razorpay',paid_ref=?,matched_at=? WHERE id=?", Date.now(), paymentId, Date.now(), o.id);
   return true;
 });
-export const upiToCheck = () => all<Order & { runner: string | null }>("SELECT o.*,r.name runner FROM orders o LEFT JOIN runners r ON r.id=o.runner_id WHERE o.paid_how='upi' AND o.matched_at IS NULL AND o.status='delivered' ORDER BY o.paid_at LIMIT 100");
-export const refundsDue = () => all<Order>("SELECT * FROM orders WHERE refund_due>0 AND refunded_at IS NULL ORDER BY id");
+export const upiToCheck = (demo = 0) => all<Order & { runner: string | null }>("SELECT o.*,r.name runner FROM orders o LEFT JOIN runners r ON r.id=o.runner_id WHERE o.paid_how='upi' AND o.matched_at IS NULL AND o.status='delivered' AND o.corner_id IN (SELECT id FROM corners WHERE demo=?) ORDER BY o.paid_at LIMIT 100", demo);
+export const refundsDue = (demo = 0) => all<Order>("SELECT * FROM orders WHERE refund_due>0 AND refunded_at IS NULL AND corner_id IN (SELECT id FROM corners WHERE demo=?) ORDER BY id", demo);

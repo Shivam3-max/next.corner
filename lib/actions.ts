@@ -9,6 +9,7 @@ import { CATEGORIES } from "./catalog";
 import { LIVE_SLOT, RULES } from "./config";
 import * as O from "./orders";
 import * as M from "./money";
+import { DEMO_PIN, isDemoShop, makeDemo, removeDemo } from "./demo";
 import { forget, joinAccount, phoneOf } from "./account";
 import { metres, spot } from "./geo";
 import { readHours } from "./hours";
@@ -38,8 +39,11 @@ async function guard(fn: () => unknown): Promise<Result> {
 export type Found = { state: "live" | "soon"; slug: string; name: string } | { state: "none"; area: string } | { state: "bad" };
 
 export async function findCorner(input: { q?: string; place?: string; lat?: number; lng?: number }): Promise<Found> {
-  const corners = all<Corner>("SELECT * FROM corners");
   const q = str(input.q, 120).toLowerCase().replace(/\s+/g, " ");
+  // The demo opens by its own pin code only. Nobody lands in it by location or area name.
+  const demo = q.replace(/\s/g, "") === DEMO_PIN && get<Corner>("SELECT * FROM corners WHERE demo=1 AND status='live'");
+  if (demo) { (await cookies()).set("nc_corner", demo.slug, cookieOpts(86400)); return { state: "live", slug: demo.slug, name: demo.name }; }
+  const corners = all<Corner>("SELECT * FROM corners WHERE demo=0");
   let hit: Corner | undefined;
   let point = spot(input.lat, input.lng), pin = pinIn(q), line = pin ? placeLine(pin, str(input.place, 120)) : null;
   // "560001" is a complete answer. A made-up pin code should say so, not join the waitlist.
@@ -101,16 +105,16 @@ export async function checkout(f: { bag: Record<string, number>; expected: numbe
   const c = await myCorner();
   if (!c) return { ok: false, error: "Choose your Corner first." };
   const customer = await ensureShopper();
-  if (otpRequired() && phoneOf(customer) !== cleanPhone(f.phone) && !get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", customer, cleanPhone(f.phone)))
+  if (!c.demo && otpRequired() && phoneOf(customer) !== cleanPhone(f.phone) && !get("SELECT 1 x FROM phone_codes WHERE customer=? AND phone=? AND verified=1", customer, cleanPhone(f.phone)))
     return { ok: false, error: "Please confirm your mobile number first." };
   if (get<{ n: number }>("SELECT count(*) n FROM orders WHERE customer=? AND status IN('placed','packing')", customer)!.n >= 5)
     return { ok: false, error: "You already have 5 orders in progress." };
   let code = "";
-  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay), lat: f.lat, lng: f.lng, slot: typeof f.slot === "string" ? f.slot : undefined }); });
+  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay), lat: c.demo ? undefined : f.lat, lng: c.demo ? undefined : f.lng, slot: typeof f.slot === "string" ? f.slot : undefined }); });
   if (!r.ok) return r;
   const shops = all<{ id: number; phone: string | null; oid: number; n: number; slot: string }>("SELECT s.id,s.phone,o.slot,o.id oid,(SELECT sum(qty) FROM order_items WHERE order_store_id=x.id) n FROM order_stores x JOIN stores s ON s.id=x.store_id JOIN orders o ON o.id=x.order_id WHERE o.code=?", code);
   // Alerts go out after the shopper already has their order page.
-  after(() => Promise.all([...shops.flatMap((s) => [alertStore(s.phone, code), tellStore(s.id, { title: "New order " + code, body: `${s.n} item${s.n === 1 ? "" : "s"}. ${s.slot === LIVE_SLOT ? "Accept it within 2 minutes." : "For " + s.slot + "."}`, url: "/store", loud: true })]),
+  after(() => Promise.all([...shops.flatMap((s) => [c.demo ? null : alertStore(s.phone, code), tellStore(s.id, { title: "New order " + code, body: `${s.n} item${s.n === 1 ? "" : "s"}. ${s.slot === LIVE_SLOT ? "Accept it within 2 minutes." : "For " + s.slot + "."}`, url: "/store", loud: true })]),
     tellRunners(shops[0].oid, { title: "New order " + code, body: `${shops.length} store${shops.length === 1 ? "" : "s"} to collect from${shops[0].slot === LIVE_SLOT ? "" : ", " + shops[0].slot}.`, url: "/runner" })]));
   return { ok: true, code };
 }
@@ -155,6 +159,7 @@ export async function openMyShop(f: { cornerId: number; shop: string; owner: str
   if (!phoneOk(phone)) return { ok: false, error: "Please enter a valid 10-digit mobile number." };
   if (!CATEGORIES.some((c) => c.key === f.cat)) return { ok: false, error: "Please choose what you sell." };
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key='signup' AND at>?", hour)!.n >= RULES.signupsPerHour) return { ok: false, error: "Many shops are joining right now. Please try again in an hour." };
+  if (get("SELECT 1 x FROM corners WHERE id=? AND demo=1", Number(f.cornerId)) && !(await myCorner())?.demo) return { ok: false, error: "Please choose where your shop is." };
   let login = 0;
   const r = await guard(() => { login = createShop({ cornerId: Number(f.cornerId), shop, owner, phone, cat: f.cat, passcode }); });
   if (!r.ok) return r;
@@ -263,7 +268,7 @@ export async function saveShopDetails(storeId: number, f: { name: string; owner:
     const id = await shopFor(storeId);
     if (await staff("store") && get<{ listed: number }>("SELECT listed FROM stores WHERE id=?", id)!.listed) throw new O.UserError("Your shop is approved. Ask your Corner Manager to change these.");
     if (name.length < 2 || owner.length < 2) throw new O.UserError("Please enter your shop name and your name.");
-    if (!phoneOk(phone)) throw new O.UserError("Please enter a valid 10-digit mobile number.");
+    if (!phoneOk(phone) && !(isDemoShop(id) && /^0{6}\d{4}$/.test(phone))) throw new O.UserError("Please enter a valid 10-digit mobile number.");
     if (address.length < 5) throw new O.UserError("Please enter your shop number and street.");
     run("UPDATE stores SET name=?,owner=?,phone=?,address=? WHERE id=?", name, owner, phone, address, id);
   });
@@ -442,7 +447,7 @@ const payable = async (code: string) => get<Order>("SELECT * FROM orders WHERE c
 /** Opens only once every bag is collected, because that is when the bill stops changing. */
 export async function startPay(code: string): Promise<PayStart> {
   const o = await payable(code);
-  if (!o || !payOrdersOnline()) return { ok: false, error: "Online payment is not available for this order." };
+  if (!o || !payOrdersOnline() || get("SELECT 1 x FROM corners WHERE id=? AND demo=1", o.corner_id)) return { ok: false, error: "Online payment is not available for this order." };
   if (o.paid_at) return { ok: false, error: "This order is already paid." };
   if (o.status !== "on_the_way") return { ok: false, error: "You can pay once your Runner has every bag." };
   const id = o.rzp_order ?? await razorpayOrder(o.total, o.code);
@@ -459,7 +464,7 @@ export async function finishPay(code: string, _order: string, paymentId: string,
 /** A shop pays its own monthly fee. The receipt is made, and the shop opens, without anyone typing it in. */
 export async function startFee(): Promise<PayStart> {
   const s = await needStaff("store");
-  if (!razorpayOn()) return { ok: false, error: "Online payment is not available yet." };
+  if (!razorpayOn() || isDemoShop(s.ref_id)) return { ok: false, error: "Online payment is not available for this shop." };
   const id = await razorpayOrder(RULES.storeFee, `fee-${s.ref_id}-${Date.now()}`);
   if (!id) return { ok: false, error: "We couldn't open online payment. Please try again." };
   M.openFeeOrder(id, s.ref_id, RULES.storeFee);
@@ -470,6 +475,18 @@ export async function finishFee(orderId: string, paymentId: string, signature: s
   if (!razorpayOn() || !get("SELECT 1 x FROM fee_orders WHERE rzp_order=? AND store_id=?", oid, s.ref_id) || !paymentSignatureOk(oid, pid, str(signature, 200), process.env.RAZORPAY_KEY_SECRET!)) return { ok: false, error: "We couldn't confirm that payment. If money left your account, contact us before paying again." };
   const r = await guard(() => M.markFeePaid(oid, pid)); revalidatePath("/store", "layout"); return r;
 }
+
+/* ---------- the demo Corner ---------- */
+export async function showDemo(on: boolean): Promise<Result> {
+  await needStaff("admin");
+  (await cookies()).set("nc_demo", on ? "1" : "", cookieOpts(on ? 43200 : 0)); revalidatePath("/admin", "layout"); return { ok: true };
+}
+/** Makes the demo, or puts it back as it was. Only demo shops, orders and payments are removed. */
+export async function resetDemo(): Promise<Result> {
+  await needStaff("admin");
+  const r = await guard(() => makeDemo()); if (r.ok) await showDemo(true); return r;
+}
+export async function endDemo(): Promise<Result> { await needStaff("admin"); removeDemo(); return showDemo(false); }
 
 /* ---------- settings and logins ---------- */
 export async function updateSettings(f: Partial<Settings>): Promise<Result> {

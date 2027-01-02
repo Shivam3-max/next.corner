@@ -4,7 +4,7 @@ import { laterOf, type Hours } from "./hours";
 import { feeSql, feeState, startFees } from "./money";
 import { UserError } from "./orders";
 
-type Row = Hours & { id: number; corner_id: number; corner: string; corner_status: string; name: string; cat: string; owner: string | null; phone: string | null; address: string | null; listed: number; paused: number; sent_at: number | null; review_note: string | null; items: number; ends: number | null; held: number; staff: number | null };
+type Row = Hours & { id: number; corner_id: number; corner: string; corner_status: string; demo: number; name: string; cat: string; owner: string | null; phone: string | null; address: string | null; listed: number; paused: number; sent_at: number | null; review_note: string | null; items: number; ends: number | null; held: number; staff: number | null };
 /** What a shop must finish, in order, before it can ask to be listed. */
 export type Step = { key: "details" | "hours" | "products" | "fee"; title: string; done: boolean };
 const stepsOf = (s: Row): Step[] => [
@@ -15,7 +15,7 @@ const stepsOf = (s: Row): Step[] => [
 ];
 /** Every shop with the one thing that decides whether shoppers see it, in plain words. */
 export function shopStates(id?: number) {
-  return all<Row>(`SELECT s.id,s.corner_id,c.name corner,c.status corner_status,s.name,s.cat,s.owner,s.phone,s.address,s.listed,s.paused,s.sent_at,s.review_note,s.opens,s.closes,s.off_days,(SELECT count(*) FROM products WHERE store_id=s.id) items,
+  return all<Row>(`SELECT s.id,s.corner_id,c.name corner,c.status corner_status,c.demo,s.name,s.cat,s.owner,s.phone,s.address,s.listed,s.paused,s.sent_at,s.review_note,s.opens,s.closes,s.off_days,(SELECT count(*) FROM products WHERE store_id=s.id) items,
     ${feeSql("s.id")},(SELECT id FROM staff WHERE role='store' AND ref_id=s.id) staff
     FROM stores s JOIN corners c ON c.id=s.corner_id WHERE ?1 IS NULL OR s.id=?1 ORDER BY s.cat,s.id`, id ?? null).map((s) => {
     const fee = feeState(s.ends, Date.now(), s.held).state, shown = !!s.listed && fee !== "never" && s.items > 0, steps = stepsOf(s), left = steps.filter((x) => !x.done), ready = !left.length, waiting = !s.listed && ready && s.sent_at !== null;

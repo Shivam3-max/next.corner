@@ -146,7 +146,7 @@ test("one account for each mobile number, with a real passcode", () => {
 test("the paid month starts only when the shop is approved and its Corner is open", () => {
   const ready = (phone, corner) => { const id = get("SELECT ref_id r FROM staff WHERE id=?", mine({ phone, cornerId: corner })).r; run("UPDATE stores SET address='SCO 3, Market',opens=540,closes=1260 WHERE id=?", id); run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Test','Wait Tea','1 kg',90,80,'box','#000','')", id); return id; };
   const fees = (id) => all("SELECT starts,ends FROM store_fees WHERE store_id=? AND voided_at IS NULL ORDER BY id", id).map((f) => [f.starts, f.ends]), span = (a, b) => [at(a + "T00:00"), at(b + "T00:00")], state = (id) => M.feeOf(id).state;
-  run("INSERT INTO corners VALUES(2,'b','B Corner','Town','[\"160022\"]','b',30.73,76.77,1000,'soon')"); run("INSERT INTO runners(corner_id,name) VALUES(2,'Ravi')");
+  run("INSERT INTO corners(id,slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(2,'b','B Corner','Town','[\"160022\"]','b',30.73,76.77,1000,'soon')"); run("INSERT INTO runners(corner_id,name) VALUES(2,'Ravi')");
   // open Corner: paid on the 4th, approved on the 20th
   const a = ready("9855555551", 1);
   const paid = when("2027-01-04T12:00", () => { const f = M.recordFee(a, "cash", ""); assert.equal(state(a), "waiting"); SH.sendForApproval(a); return f; });

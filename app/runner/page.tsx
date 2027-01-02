@@ -21,7 +21,7 @@ type Safe = Omit<Order, "otp" | "customer">;
 export default async function Page() {
   const s = await needStaff("runner");
   const orders = all<Safe>("SELECT o.id,o.code,o.name,o.phone,o.address,o.note,o.pay,o.total,o.slot,o.status,o.runner_id,o.paid_at,o.lat,o.lng FROM orders o JOIN runners r ON r.corner_id=o.corner_id WHERE r.id=? AND o.status IN('placed','packing','on_the_way') AND (o.runner_id IS NULL OR o.runner_id=r.id) ORDER BY o.status='on_the_way' DESC,o.id", s.ref_id);
-  const c = get<{ name: string; city: string; pins: string }>("SELECT c.name,c.city,c.pins FROM corners c JOIN runners r ON r.corner_id=c.id WHERE r.id=?", s.ref_id)!, me = runnerSpot(s.ref_id), conf = mapConf(), busy = onTrip(s.ref_id);
+  const c = get<{ demo: number; name: string; city: string; pins: string }>("SELECT c.demo,c.name,c.city,c.pins FROM corners c JOIN runners r ON r.corner_id=c.id WHERE r.id=?", s.ref_id)!, me = runnerSpot(s.ref_id), conf = mapConf(), busy = onTrip(s.ref_id);
   const shops = new Map(all<{ id: number; lat: number | null; lng: number | null }>("SELECT s.id,s.lat,s.lng FROM stores s JOIN runners r ON r.corner_id=s.corner_id WHERE r.id=?", s.ref_id).map((x) => [x.id, spot(x.lat, x.lng)]));
   const away = (p: Spot | null) => (me && p ? ` · ${distance(metres(me, p))} away` : "");
   const biz = settings(), held = cashWith(s.ref_id)[0].held;
@@ -34,6 +34,6 @@ export default async function Page() {
       <div className="drop"><Icon n="pin" /><span className="grow"><b>{o.name}</b>{away(door)}<br />{o.address}{door && <small>Exact door point added</small>}{o.note && <small>{o.note}</small>}</span></div>
       {conf && o.runner_id === s.ref_id && pts.length > 1 && <GMap conf={conf} centre={pts[0]} points={pts} label={`Map for ${o.code}`} />}
       <div className="two"><a className="btn ghost" href={"tel:+91" + o.phone}><Icon n="phone" s={18} />Call</a><a className={"btn" + (out ? "" : " ghost")} target="_blank" rel="noreferrer" href={go}><Icon n="pin" s={18} />{out ? "Directions" : "Full route"}</a></div>
-      {out && <DeliverForm key={String(o.paid_at)} id={o.id} pay={o.pay} total={rupees(o.total)} paid={!!o.paid_at} qr={upiLink(biz, o.total, o.code) && <Qr text={upiLink(biz, o.total, o.code)!} label={`UPI code to pay ${rupees(o.total)}`} />} />}</article>; })}
+      {out && <DeliverForm key={String(o.paid_at)} id={o.id} pay={o.pay} total={rupees(o.total)} paid={!!o.paid_at} qr={c.demo ? <b>Demo: your UPI scanner shows here</b> : upiLink(biz, o.total, o.code) && <Qr text={upiLink(biz, o.total, o.code)!} label={`UPI code to pay ${rupees(o.total)}`} />} />}</article>; })}
     {!orders.length && <div className="empty"><b>No trips right now</b><p>New orders appear here on their own.</p></div>}</div>;
 }

@@ -39,6 +39,11 @@ export async function staff(role: Role): Promise<Staff | null> {
 }
 export async function needStaff(role: Role): Promise<Staff> { return (await staff(role)) ?? redirect("/login?for=" + role); }
 
+/** Admin looks at real Corners or at the demo, never both. 1 while looking at the demo. */
+export async function demoView(): Promise<0 | 1> { return (await cookies()).get("nc_demo")?.value === "1" && get("SELECT 1 x FROM corners WHERE demo=1") ? 1 : 0; }
+/** SQL that keeps rows of the chosen side, given the column holding the Corner's ID. */
+export const sideSql = (col: string, demo: 0 | 1) => `${col} IN (SELECT id FROM corners WHERE demo=${demo})`;
+
 export async function startSession(staffId: number) {
   const t = randomBytes(32).toString("hex");
   run("DELETE FROM sessions WHERE expires<?", Date.now());
