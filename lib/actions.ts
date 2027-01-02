@@ -12,6 +12,7 @@ import * as M from "./money";
 import { forget, joinAccount, phoneOf } from "./account";
 import { metres, spot } from "./geo";
 import { readHours } from "./hours";
+import { approve, createShop, freeName, sendBack, sendForApproval, slugify as slugText } from "./shops";
 import { pinIn, pinInfo, placeLine } from "./pins";
 import { TOKEN, tellProgress, tellRunners, tellShopper, tellStore } from "./push";
 import { newTracker, onTrip, saveSpot } from "./track";
@@ -147,9 +148,23 @@ export async function applyForSpot(f: { cornerId: number; area: string; shop: st
   return { ok: true };
 }
 
+/** A shopkeeper opens their own account and lands on the setup steps. The request to be listed comes last. */
+export async function openMyShop(f: { cornerId: number; shop: string; owner: string; phone: string; cat: string; passcode: string }): Promise<Result> {
+  const shop = str(f.shop, 80), owner = str(f.owner, 60), phone = cleanPhone(f.phone), passcode = typeof f.passcode === "string" ? f.passcode.trim().slice(0, 100) : "", hour = Date.now() - 36e5;
+  if (shop.length < 2 || owner.length < 2) return { ok: false, error: "Please enter your shop name and your name." };
+  if (!phoneOk(phone)) return { ok: false, error: "Please enter a valid 10-digit mobile number." };
+  if (!CATEGORIES.some((c) => c.key === f.cat)) return { ok: false, error: "Please choose what you sell." };
+  if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key='signup' AND at>?", hour)!.n >= RULES.signupsPerHour) return { ok: false, error: "Many shops are joining right now. Please try again in an hour." };
+  let login = 0;
+  const r = await guard(() => { login = createShop({ cornerId: Number(f.cornerId), shop, owner, phone, cat: f.cat, passcode }); });
+  if (!r.ok) return r;
+  run("INSERT INTO attempts VALUES('signup',?)", Date.now());
+  await startSession(login); revalidatePath("/admin", "layout"); return { ok: true };
+}
+
 /* ---------- staff ---------- */
 export async function login(_: unknown, fd: FormData): Promise<{ error: string }> {
-  const role = str(fd.get("role"), 10) as Role, user = str(fd.get("username"), 40).toLowerCase(), pass = str(fd.get("passcode"), 100);
+  const role = str(fd.get("role"), 10) as Role, typed = str(fd.get("username"), 40).toLowerCase(), user = phoneOk(cleanPhone(typed)) ? cleanPhone(typed) : typed, pass = str(fd.get("passcode"), 100);
   const key = "login:" + user, now = Date.now();
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, now - 9e5)!.n >= 6) return { error: "Too many tries. Wait 15 minutes." };
   const s = get<{ id: number; pass: string }>("SELECT id,pass FROM staff WHERE username=? AND role=? AND off=0", user, role);
@@ -241,16 +256,37 @@ export async function saveHours(storeId: number, f: { opens: string; closes: str
   });
   if (r.ok) refreshShop(); return r;
 }
-/** Shoppers see a shop only after Admin approves it here. Hiding it again stops new orders; open ones finish as usual. */
-export async function setListed(storeId: number, on: boolean): Promise<Result> {
+/** The shop fills in its own details while it sets up. After approval only Admin changes them. */
+export async function saveShopDetails(storeId: number, f: { name: string; owner: string; phone: string; address: string }): Promise<Result> {
+  const name = str(f.name, 80), owner = str(f.owner, 60), phone = cleanPhone(f.phone), address = str(f.address, 200);
+  const r = await guard(async () => {
+    const id = await shopFor(storeId);
+    if (await staff("store") && get<{ listed: number }>("SELECT listed FROM stores WHERE id=?", id)!.listed) throw new O.UserError("Your shop is approved. Ask your Corner Manager to change these.");
+    if (name.length < 2 || owner.length < 2) throw new O.UserError("Please enter your shop name and your name.");
+    if (!phoneOk(phone)) throw new O.UserError("Please enter a valid 10-digit mobile number.");
+    if (address.length < 5) throw new O.UserError("Please enter your shop number and street.");
+    run("UPDATE stores SET name=?,owner=?,phone=?,address=? WHERE id=?", name, owner, phone, address, id);
+  });
+  if (r.ok) { refreshShop(); revalidatePath("/admin/growth"); } return r;
+}
+/** The shop's last step, after it is set up and its first fee is recorded. */
+export async function sendRequest(): Promise<Result> {
+  const s = await needStaff("store"), r = await guard(() => sendForApproval(s.ref_id));
+  if (r.ok) { refreshShop(); revalidatePath("/admin", "layout"); } return r;
+}
+/** Shoppers see a shop only after Admin approves it here. */
+export async function approveShop(storeId: number): Promise<Result> {
   await needStaff("admin");
-  const id = Number(storeId), s = get<{ listed: number; n: number }>("SELECT listed,(SELECT count(*) FROM products WHERE store_id=stores.id) n FROM stores WHERE id=?", id);
-  if (!s) return { ok: false, error: "Store not found." };
-  if (on && !s.n) return { ok: false, error: "Add this shop's products first." };
-  if (on === !!s.listed) return { ok: true };
-  run(on ? "UPDATE stores SET listed=1,paused=0 WHERE id=?" : "UPDATE stores SET listed=0 WHERE id=?", id);
-  if (on) after(() => tellStore(id, { title: "Your shop is approved", body: "Open your store desk to see what happens next.", url: "/store" }));
-  refreshShop(); revalidatePath("/admin/growth"); return { ok: true };
+  const id = Number(storeId), r = await guard(() => approve(id));
+  if (r.ok) { after(() => tellStore(id, { title: "Your shop is approved", body: "Shoppers in your Corner can see it now.", url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
+  return r;
+}
+/** Sends a request back, or hides a shop. Orders already placed finish as usual. */
+export async function returnShop(storeId: number, note: string): Promise<Result> {
+  await needStaff("admin");
+  const id = Number(storeId), why = str(note, 300), r = await guard(() => sendBack(id, why));
+  if (r.ok) { after(() => tellStore(id, { title: "Your shop needs a change", body: why, url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
+  return r;
 }
 /** The shop sets where its money goes. Admin may do it while helping the shop join. */
 export async function savePayTo(storeId: number, f: M.PayToInput): Promise<Result> {
@@ -306,30 +342,6 @@ export async function setApplication(id: number, status: "called" | "approved" |
 /* ---------- opening new shops, Runners and Corners ---------- */
 type Opened = { ok: true; username: string; passcode: string } | { ok: false; error: string };
 const newPasscode = () => Array.from({ length: 10 }, () => "abcdefghjkmnpqrstuvwxyz23456789"[randomInt(31)]).join("");
-const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "store";
-function freeName(base: string) {
-  let u = base, n = 2;
-  while (get("SELECT 1 x FROM staff WHERE username=?", u) || get("SELECT 1 x FROM stores WHERE slug=?", u)) u = `${base}-${n++}`;
-  return u;
-}
-/** Makes the shop and its login so products can be added. Shoppers don't see it until setListed. A Corner can hold any number of shops. */
-export async function openStore(applicationId: number): Promise<Opened> {
-  await needStaff("admin");
-  const passcode = newPasscode(), pass = hashPass(passcode);
-  let username = "";
-  const r = await guard(() => tx(() => {
-    const a = get<{ corner_id: number | null; shop: string; phone: string; cat: string; status: string }>("SELECT * FROM applications WHERE id=?", Number(applicationId));
-    if (!a || a.status === "approved") throw new O.UserError("This request is already closed.");
-    if (!a.corner_id) throw new O.UserError("Create a Corner for this area first.");
-    username = freeName(slugify(a.shop));
-    const color = CATEGORIES.find((c) => c.key === a.cat)!.color;
-    const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,phone,listed) VALUES(?,?,?,?,?,?,?,0)", a.corner_id, username, a.shop, a.cat, "New in your Corner", color, a.phone).lastInsertRowid);
-    run("INSERT INTO staff(role,ref_id,username,pass) VALUES('store',?,?,?)", id, username, pass);
-    run("UPDATE applications SET status='approved' WHERE id=?", Number(applicationId));
-  }));
-  // No revalidate here: refreshing would remove the row that shows the one-time login.
-  return r.ok ? { ok: true, username, passcode } : r;
-}
 export async function resetPasscode(staffId: number): Promise<Opened> {
   await needStaff("admin");
   const s = get<{ username: string }>("SELECT username FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
@@ -342,7 +354,7 @@ export async function addRunner(cornerId: number, name: string): Promise<Opened>
   await needStaff("admin");
   const n = str(name, 60), passcode = newPasscode(), pass = hashPass(passcode);
   if (n.length < 2 || !get("SELECT 1 x FROM corners WHERE id=?", Number(cornerId))) return { ok: false, error: "Enter the Runner's name." };
-  const username = freeName("runner-" + slugify(n));
+  const username = freeName("runner-" + n);
   tx(() => {
     const id = Number(run("INSERT INTO runners(corner_id,name) VALUES(?,?)", Number(cornerId), n).lastInsertRowid);
     run("INSERT INTO staff(role,ref_id,username,pass) VALUES('runner',?,?,?)", id, username, pass);
@@ -357,7 +369,7 @@ export async function addCorner(f: { name: string; city: string; pin: string; la
   if (!pinInfo(pin)) return { ok: false, error: "We can't find that pin code. Please check it." };
   if (!spot(lat, lng)) return { ok: false, error: "Set the centre point first." };
   if (all<Corner>("SELECT pins FROM corners").some((c) => c.pins.includes(pin))) return { ok: false, error: "A Corner already covers that pin code." };
-  const slug = slugify(name + "-" + city), alias = name.toLowerCase().replace(/[^a-z0-9 ]/g, "");
+  const slug = slugText(name + "-" + city), alias = name.toLowerCase().replace(/[^a-z0-9 ]/g, "");
   if (get("SELECT 1 x FROM corners WHERE slug=?", slug)) return { ok: false, error: "That Corner already exists." };
   tx(() => {
     run("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,1000,'soon')", slug, name + " Corner", city, JSON.stringify([pin]), alias, lat, lng);

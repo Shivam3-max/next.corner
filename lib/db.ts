@@ -104,7 +104,7 @@ function open() {
   addColumn(d, "staff", "off INTEGER DEFAULT 0");
   addColumn(d, "order_stores", "payout_id INTEGER");
   for (const c of ["lat REAL", "lng REAL"]) { addColumn(d, "stores", c); addColumn(d, "orders", c); }
-  for (const c of ["opens INTEGER", "closes INTEGER", "off_days TEXT"]) addColumn(d, "stores", c);
+  for (const c of ["opens INTEGER", "closes INTEGER", "off_days TEXT", "owner TEXT", "address TEXT", "sent_at INTEGER", "review_note TEXT"]) addColumn(d, "stores", c);
   // Shops from before this rule were already approved by Admin, so they stay visible.
   if (addColumn(d, "stores", "listed INTEGER NOT NULL DEFAULT 0")) d.exec("UPDATE stores SET listed=1");
   for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);

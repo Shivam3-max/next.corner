@@ -21,7 +21,7 @@ INSERT INTO staff VALUES(1,'store',1,'old-shop','x')`);
 old.close();
 
 const { all, get, run } = await import("../lib/db.ts");
-const O = await import("../lib/orders.ts"), D = await import("../lib/data.ts"), H = await import("../lib/hours.ts"), { shopStates } = await import("../lib/shops.ts");
+const O = await import("../lib/orders.ts"), D = await import("../lib/data.ts"), H = await import("../lib/hours.ts"), SH = await import("../lib/shops.ts"), M = await import("../lib/money.ts"), { shopStates } = SH;
 const at = (s) => Date.parse(s + ":00+05:30"), real = Date.now;
 /** Runs something as if it were this time in India. 4 January 2027 is a Monday. */
 const when = (s, fn) => { Date.now = () => at(s); try { return fn(); } finally { Date.now = real; } };
@@ -110,4 +110,36 @@ test("wrong hours are refused in plain words", () => {
   assert.deepEqual(r("10:00", "18:30", [0]), h(600, 1110, "0")); assert.deepEqual(r("", ""), h(null, null));
   assert.match(r("10:00", ""), /both/); assert.match(r("18:00", "10:00"), /after/); assert.match(r("05:00", "08:30"), /hour/);
   assert.match(r("10:00", "18:00", [0, 1, 2, 3, 4, 5, 6]), /one day/); assert.match(r("25:00", "26:00"), /both/);
+});
+const mine = (x = {}) => SH.createShop({ cornerId: 1, shop: "My Shop", owner: "Asha", phone: "9811111111", cat: "grocery", passcode: "green-door-9", ...x });
+test("a shop sets up, pays, sends its request last, and shows only after approval", () => {
+  const id = get("SELECT ref_id r FROM staff WHERE id=?", mine()).r, st = () => shopStates(id)[0], seen = () => D.storesIn(1).some((s) => s.id === id);
+  const left = () => st().left.map((x) => x.key).join();
+  assert.equal(left(), "details,hours,products,fee");
+  assert.throws(() => SH.sendForApproval(id), /Finish this first/); assert.throws(() => SH.approve(id), /still has to finish/);
+  run("UPDATE stores SET address='SCO 1, Market' WHERE id=?", id); assert.equal(left(), "hours,products,fee");
+  run("UPDATE stores SET opens=540,closes=1260 WHERE id=?", id); assert.equal(left(), "products,fee");
+  run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Test','Setup Tea','1 kg',90,80,'box','#000','')", id); assert.equal(left(), "fee");
+  assert.throws(() => SH.sendForApproval(id), /first monthly fee/);
+  M.recordFee(id, "cash", ""); // a payment Admin records by hand counts the same as an online one
+  assert.equal(st().state, "Ready, request not sent"); assert.throws(() => SH.approve(id), /not sent its request/); assert.equal(seen(), false);
+  SH.sendForApproval(id); assert.equal(st().waiting, true); assert.equal(seen(), false);
+  SH.approve(id); assert.equal(seen(), true); assert.throws(() => SH.sendForApproval(id), /already approved/);
+  // hidden with a reason, fixed, sent again
+  assert.throws(() => SH.sendBack(id, ""), /what the shop should fix/);
+  SH.sendBack(id, "Prices are above MRP"); assert.equal(seen(), false); assert.equal(st().review_note, "Prices are above MRP"); assert.equal(st().waiting, false);
+  SH.sendForApproval(id); assert.equal(st().review_note, null); SH.approve(id); assert.equal(seen(), true);
+});
+test("a cancelled fee or removed products stop a waiting request", () => {
+  const id = get("SELECT ref_id r FROM staff WHERE id=?", mine({ phone: "9822222222" })).r;
+  run("UPDATE stores SET address='SCO 2, Market',opens=540,closes=1260 WHERE id=?", id);
+  run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Test','Tea 2','1 kg',90,80,'box','#000','')", id);
+  M.recordFee(id, "cash", ""); SH.sendForApproval(id);
+  run("UPDATE store_fees SET voided_at=1 WHERE store_id=?", id);
+  assert.equal(shopStates(id)[0].waiting, false); assert.throws(() => SH.approve(id), /still has to finish: first monthly fee/);
+});
+test("one account for each mobile number, with a real passcode", () => {
+  assert.throws(() => mine(), /already has a shop/); assert.throws(() => mine({ phone: "9833333333", passcode: "short" }), /8 characters/);
+  assert.throws(() => mine({ phone: "9833333333", passcode: "9833333333" }), /can't contain/); assert.throws(() => mine({ phone: "9833333333", cornerId: 99 }), /where your shop is/);
+  const a = mine({ phone: "9844444444" }); assert.notEqual(a, undefined); assert.equal(get("SELECT count(DISTINCT slug) n FROM stores WHERE name='My Shop'").n, 3);
 });

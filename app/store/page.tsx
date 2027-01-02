@@ -10,6 +10,8 @@ import { closesAt, day, feeState, paidUntil } from "@/lib/money";
 import { partsOf } from "@/lib/orders";
 import { StoreSpot } from "@/components/SavedSpots";
 import HoursForm from "@/components/HoursForm";
+import Setup from "@/components/Setup";
+import { shopStates } from "@/lib/shops";
 import { laterOf, type Hours } from "@/lib/hours";
 import { spot } from "@/lib/geo";
 import { mapConf } from "@/lib/services";
@@ -24,15 +26,18 @@ export default async function Page() {
     <article className={"card job " + o.part.status} key={o.id}><div className="shead"><h2>{o.code} · {o.name.split(" ")[0]}</h2><span className={"pill " + (late ? "cancelled" : o.part.status)}>{late ? "Waiting too long" : PART[o.part.status]}</span></div>
       {o.part.items.map((i) => <div className={"jobline" + (i.ok ? "" : " gone")} key={i.id}><b className="qty">{i.qty}</b><span className="grow">{i.name}<small>{i.unit}{i.ok ? "" : " · marked out of stock"}</small></span>{i.ok === 1 && o.part.status !== "ready" && <Act kind="ghost sm" confirm="Out of stock?" run={markUnavailable.bind(null, i.id)}>Not available</Act>}</div>)}
       <div className="jobfoot"><b>{rupees(o.part.subtotal)}</b><small>{o.slot}</small>{o.part.status === "new" && <><Act kind="ghost" confirm="Reject this order?" run={stepOrder.bind(null, o.part.id, "rejected")}>Reject</Act><Act run={stepOrder.bind(null, o.part.id, "accepted")}>Accept</Act></>}{o.part.status === "accepted" && <Act run={stepOrder.bind(null, o.part.id, "ready")}>Packed and ready</Act>}{o.part.status === "ready" && <small>Give this bag to the Runner</small>}</div></article>); };
-  return <><Refresh every={4000} /><div className="shead"><h1>Orders</h1><div className="deskbtns"><Alarm fresh={fresh} />{!unpaid && st.listed === 1 && <Act kind={st.paused ? "" : "ghost"} run={setPaused.bind(null, !st.paused)}>{st.paused ? "Open the store" : "Pause the store"}</Act>}</div></div>
-    {!st.listed && <p className="note warn">Shoppers can&apos;t see your shop yet. Add your products and opening hours, then your Corner Manager checks and approves it.</p>}
+  // A new shop sets itself up here. Orders show as well if a shop was hidden while some were open.
+  const shop = shopStates(s.ref_id)[0], setup = !shop.listed && <Setup key={shop.left[0]?.key ?? "ready"} storeId={s.ref_id} steps={shop.steps} items={shop.items} sent={shop.waiting} note={shop.review_note} details={{ name: shop.name, owner: shop.owner ?? "", phone: shop.phone ?? "", address: shop.address ?? "" }} hours={{ opens: st.opens, closes: st.closes, off_days: st.off_days }} openFirst={shop.left[0]?.key ?? ""} />;
+  const where = !spot(st.lat, st.lng) && <StoreSpot id={s.ref_id} at={null} near={{ lat: st.clat, lng: st.clng }} conf={mapConf()} />;
+  if (setup && !orders.length) return <>{setup}{where}</>;
+  return <><Refresh every={4000} />{setup}<div className="shead"><h1>Orders</h1><div className="deskbtns"><Alarm fresh={fresh} />{!unpaid && st.listed === 1 && <Act kind={st.paused ? "" : "ghost"} run={setPaused.bind(null, !st.paused)}>{st.paused ? "Open the store" : "Pause the store"}</Act>}</div></div>
     {st.listed === 1 && !unpaid && !st.paused && laterOf(st) && <p className="note">Your shop is outside its opening hours. {laterOf(st)}. Shoppers can order for then.</p>}
-    {fee.state === "never" && <p className="note warn">Your shop opens after your first payment{st.listed ? "" : " and approval"}. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link>, and add your products while you wait.</p>}
+    {fee.state === "never" && <p className="note warn">Your shop opens after your first payment. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link>, and add your products while you wait.</p>}
     {fee.state === "closed" && <p className="note warn">Your shop is closed to new orders because the shop fee is unpaid. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)} to reopen</Link>. Finish any orders below as usual.</p>}
     {fee.state === "over" && <p className="note warn">Your shop fee has ended. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link> before {day(closesAt(fee.ends!))} to keep taking orders.</p>}
     {fee.state === "soon" && <p className="note">Your shop fee ends on {day(fee.ends! - 1)}. <Link href="/store/earnings">Pay for the next month</Link></p>}
     {!unpaid && st.listed === 1 && st.paused === 1 && <p className="note warn">Your store is closed. Shoppers can see it but can&apos;t order. Press Open the store when you are ready.</p>}
-    {!spot(st.lat, st.lng) && <StoreSpot id={s.ref_id} at={null} near={{ lat: st.clat, lng: st.clng }} conf={mapConf()} />}
+    {where}
     <div className="lanes">{([["New", "new"], ["Packing", "accepted"], ["Ready for the Runner", "ready"]] as const).map(([t, k]) => { const l = orders.filter((o) => o.part.status === k); return <section key={k}><h2>{t}<span>{l.length}</span></h2>{l.length ? l.map(card) : <p className="lane0">{k === "new" ? "New orders appear here with a sound." : "Nothing here."}</p>}</section>; })}</div>
-    <HoursForm storeId={s.ref_id} now={{ opens: st.opens, closes: st.closes, off_days: st.off_days }} /></>;
+    {!setup && <HoursForm storeId={s.ref_id} now={{ opens: st.opens, closes: st.closes, off_days: st.off_days }} />}</>;
 }

@@ -20,7 +20,7 @@ tracker, with three choices for each need, then add a second and third shop of e
 3. **Money:** "You set your prices. The customer pays us once, we pay you every day, the full price of your items, and you see every rupee on your phone."
 4. **Price:** ₹1,999 a month, flat. Nothing per order. The customer pays ₹20 delivery, not the shop.
 5. **Ask:** "Shall I add your shop now, so it is ready when this market opens?"
-6. **Close:** fill the form, take the fee, record it in Admin, and show the receipt before you leave.
+6. **Close:** open nextcorner.in/partner on the shopkeeper's own phone and press Start setup. Help them add products, take the fee, record it in Admin, and show the receipt. They press Send request last.
 
 Go in quiet hours and avoid the evening rush.
 
@@ -39,7 +39,7 @@ Go in quiet hours and avoid the evening rush.
 
 - Never promise a number of orders or earnings.
 - We promise daily payment, so pay every shop each day. One missed day costs more trust than any advert wins.
-- Tell every shop: shoppers see it after you approve it in Admin and the first ₹1,999 is paid. Add its products first, so it is ready to sell the same day.
+- Tell every shop the order: details, hours, products, first ₹1,999, then Send request. Shoppers see it after you approve it in Admin. Add its products first, so it is ready to sell the same day.
 - Tell every shop: if the monthly fee is more than 5 days late, it closes to new orders until it pays.
 - Record every payment the same minute. Cash without a receipt is the fastest way to lose trust.
 - Never ask for or write down a UPI PIN, OTP or bank password.
@@ -47,7 +47,7 @@ Go in quiet hours and avoid the evening rush.
 
 ## After a yes, within 48 hours
 
-Press Create shop login in Admin and hand it over. Tick 100 products together, set the opening hours, take the shop-front photo, then press Approve and list. Place one test order.
+Tick 100 products together, set the opening hours and take the shop-front photo. When the shop sends its request, check it and press Approve and list. Place one test order.
 
 ## First two weeks
 

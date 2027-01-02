@@ -10,6 +10,8 @@ export const RULES = {
   feeGraceDays: 5,
   /** Most SMS codes sent in one hour, across all shoppers. */
   otpPerHour: 200,
+  /** Most new shop accounts in one hour, to stop spam. */
+  signupsPerHour: 60,
   runnerMonthlyCost: 35000,
   openHour: 8,
   closeHour: 22,

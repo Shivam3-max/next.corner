@@ -1,18 +1,13 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addCorner, addRunner, openStore, resetPasscode } from "@/lib/actions";
+import { addCorner, addRunner, resetPasscode } from "@/lib/actions";
 import type { Spot } from "@/lib/geo";
 import type { MapConf } from "@/lib/services";
 import PlaceBox from "./PlaceBox";
 import SpotPicker from "./SpotPicker";
-type R = Awaited<ReturnType<typeof openStore>>;
+type R = Awaited<ReturnType<typeof resetPasscode>>;
 const Shown = ({ r, close }: { r: R; close: () => void }) => r.ok ? <div className="creds" role="status"><small>Shown once. Write it down now.</small><span>Username <b>{r.username}</b></span><span>Passcode <b>{r.passcode}</b></span><button className="btn sm" onClick={close}>I&apos;ve saved it</button></div> : <p className="err" role="alert">{r.error}</p>;
-export function OpenStore({ id }: { id: number }) {
-  const [r, setR] = useState<R | null>(null), router = useRouter();
-  if (r?.ok) return <dialog open className="credsdlg"><Shown r={r} close={() => { setR(null); router.refresh(); }} /></dialog>;
-  return <><button className="btn sm" onClick={async () => setR(await openStore(id))}>Create shop login</button>{r && <Shown r={r} close={() => setR(null)} />}</>;
-}
 export function RunnerForm({ cornerId }: { cornerId: number }) {
   const [r, setR] = useState<R | null>(null), [n, setN] = useState("");
   return <form className="swap" onSubmit={async (e) => { e.preventDefault(); const x = await addRunner(cornerId, n); setR(x); if (x.ok) setN(""); }}><input value={n} onChange={(e) => setN(e.target.value)} placeholder="New Runner's name" aria-label="New Runner's name" /><button className="btn sm ghost">Add Runner</button>{r && <Shown r={r} close={() => setR(null)} />}</form>;
