@@ -25,7 +25,7 @@ function Welcome() {
         <div className="street" aria-hidden="true">{fronts.map((c) => <div className="shopfront" key={c.key} style={{ "--c": c.color } as React.CSSProperties}><i /><Duo pics={c.pics} /></div>)}</div>
       </main>
       <section className="wrap how">
-        <div><b>Find your Corner</b><p>A Corner is about 15 shops close to your home, one for each need.</p></div>
+        <div><b>Find your Corner</b><p>A Corner is all the shops close to your home, delivering together.</p></div>
         <div><b>Fill one Bag</b><p>Mix items from any of them. You see which shop each item comes from.</p></div>
         <div><b>Meet your Runner</b><p>One person collects everything and brings it to your door.</p></div>
       </section>

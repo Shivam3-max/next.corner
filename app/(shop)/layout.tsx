@@ -1,6 +1,6 @@
 import { BagProvider } from "@/components/Bag";
 import Shell from "@/components/Shell";
-import { deliverySlot } from "@/lib/config";
+import { deliverySlot } from "@/lib/hours";
 import { onSale } from "@/lib/data";
 import { TABS, inTab } from "@/lib/home";
 import { myCorner } from "@/lib/session";

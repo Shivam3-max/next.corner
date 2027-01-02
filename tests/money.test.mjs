@@ -109,6 +109,8 @@ test("shoppers see only what joined shops have listed", async () => {
   const seen = () => [D.storesIn(1).some((s) => s.id === id), D.search(1, "Zebra Tea").length, D.byCategory(1, "grocery").some((p) => p.store_id === id)];
   M.recordFee(id, "cash", ""); assert.deepEqual(seen(), [false, 0, false]); // paid, nothing listed
   run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Tea','Zebra Tea','1 kg',90,80,'box','#000','')", id);
+  assert.deepEqual(seen(), [false, 0, false]); // paid and listed, not approved
+  run("UPDATE stores SET listed=1 WHERE id=?", id);
   assert.deepEqual(seen(), [true, 1, true]);
   run("DELETE FROM store_fees WHERE store_id=?", id); assert.deepEqual(seen(), [false, 0, false]); // listed, not paid
   // a ready-made product no shop has listed stays hidden

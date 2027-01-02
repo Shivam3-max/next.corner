@@ -19,7 +19,6 @@ export function checkPass(p: string, stored: string) {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS corners(id INTEGER PRIMARY KEY, slug TEXT UNIQUE, name TEXT, city TEXT, pins TEXT, aliases TEXT, lat REAL, lng REAL, radius_m INTEGER, status TEXT CHECK(status IN('live','soon')));
 CREATE TABLE IF NOT EXISTS stores(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), slug TEXT UNIQUE, name TEXT, cat TEXT, tagline TEXT, color TEXT, phone TEXT, paused INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS spots(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), cat TEXT, store_id INTEGER REFERENCES stores(id));
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, store_id INTEGER REFERENCES stores(id), cat TEXT, sub TEXT, name TEXT, unit TEXT, mrp INTEGER, price INTEGER CHECK(price>0), art TEXT, color TEXT, words TEXT, in_stock INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS runners(id INTEGER PRIMARY KEY, corner_id INTEGER REFERENCES corners(id), name TEXT);
 CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, role TEXT CHECK(role IN('store','runner','admin')), ref_id INTEGER, username TEXT UNIQUE, pass TEXT);
@@ -68,33 +67,30 @@ function seed(d: DatabaseSync) {
   const corner = d.prepare("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,?,?)");
   // Centre points are approximate; set the exact ones when a Corner is surveyed.
   const live = Number(corner.run("sector-23", "Sector 23 Corner", "Chandigarh", '["160023"]', "sector 23|sec 23|23", 30.7415, 76.768, 1200, "live").lastInsertRowid);
-  const soon = Number(corner.run("sector-22", "Sector 22 Corner", "Chandigarh", '["160022"]', "sector 22|sec 22|22", 30.7325, 76.7735, 900, "soon").lastInsertRowid);
+  corner.run("sector-22", "Sector 22 Corner", "Chandigarh", '["160022"]', "sector 22|sec 22|22", 30.7325, 76.7735, 900, "soon");
 
   const staff = d.prepare("INSERT INTO staff(role,ref_id,username,pass) VALUES(?,?,?,?)");
   staff.run("admin", null, "admin", pass.admin);
   const r = d.prepare("INSERT INTO runners(corner_id,name) VALUES(?,?)").run(live, "Sector 23 Runner");
   staff.run("runner", Number(r.lastInsertRowid), "runner-23", pass.runner);
 
-  const store = d.prepare("INSERT INTO stores(corner_id,slug,name,cat,tagline,color) VALUES(?,?,?,?,?,?)");
-  const spot = d.prepare("INSERT INTO spots(corner_id,cat,store_id) VALUES(?,?,?)");
+  const store = d.prepare("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,listed) VALUES(?,?,?,?,?,?,1)");
   const prod = d.prepare("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words,master_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
   // Made-up shops start with a paid year, because a shop that has never paid stays closed.
   const now = Date.now(), fee = d.prepare("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,1999,'cash','Demo',?,?,?)");
   for (const s of STORES) {
     const id = Number(store.run(live, s.slug, s.name, s.cat, s.tagline, s.color).lastInsertRowid);
-    spot.run(live, s.cat, id);
     staff.run("store", id, s.slug, pass.store);
     fee.run(id, now, now + 365 * 864e5, now);
     for (const m of MASTER) if (m.store === s.slug) prod.run(id, m.cat, m.sub, m.name, m.unit, m.mrp, m.price, m.pic, CATEGORIES.find((c) => c.key === m.cat)!.color, m.words, m.id);
   }
-  for (const c of CATEGORIES) spot.run(soon, c.key, null);
-  spot.run(soon, "grocery", null);
 }
 
 /** Upgrades databases made before a column existed. */
 function addColumn(d: DatabaseSync, table: string, def: string) {
   const has = d.prepare(`SELECT 1 x FROM pragma_table_info(?) WHERE name=?`).get(table, def.split(" ")[0]);
   if (!has) d.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  return !has;
 }
 
 function open() {
@@ -108,6 +104,9 @@ function open() {
   addColumn(d, "staff", "off INTEGER DEFAULT 0");
   addColumn(d, "order_stores", "payout_id INTEGER");
   for (const c of ["lat REAL", "lng REAL"]) { addColumn(d, "stores", c); addColumn(d, "orders", c); }
+  for (const c of ["opens INTEGER", "closes INTEGER", "off_days TEXT"]) addColumn(d, "stores", c);
+  // Shops from before this rule were already approved by Admin, so they stay visible.
+  if (addColumn(d, "stores", "listed INTEGER NOT NULL DEFAULT 0")) d.exec("UPDATE stores SET listed=1");
   for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);
   d.exec("UPDATE orders SET paid_at=delivered_at,paid_how=pay WHERE status='delivered' AND paid_at IS NULL");
   d.exec("BEGIN IMMEDIATE");

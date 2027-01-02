@@ -45,6 +45,7 @@ export default function ProductCard({ p, eager }: { p: Product; eager?: boolean 
       <Link href={`/item/${p.id}`} className="pname">{p.name}</Link>
       <span className="punit">{p.options ? p.options.map((o) => o.unit).join(", ") : p.unit}</span>
       <Link href={`/stores/${p.store_slug}`} className="pstore"><Icon n="store" s={13} /><span>{p.store_name}</span></Link>
+      {!off && p.later && <span className="plater">{p.later}</span>}
     </article>
   );
 }

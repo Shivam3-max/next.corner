@@ -1,5 +1,5 @@
 import CheckoutForm from "@/components/CheckoutForm";
-import { deliverySlot } from "@/lib/config";
+import { deliverySlot } from "@/lib/hours";
 import { get } from "@/lib/db";
 import { placeLine } from "@/lib/pins";
 import { mapConf, otpRequired } from "@/lib/services";

@@ -22,7 +22,7 @@ export default function CheckoutForm({ corner, city, slot, last, otp, near, map 
   const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   if (placed) return <div className="empty tall"><b>Order placed</b><p>Opening your order…</p></div>;
   if (ready && !count) return <div className="empty tall"><Icon n="bag" s={48} /><b>Your Bag is empty</b><p>Add a few things first.</p><Link className="btn" href="/">Start shopping</Link></div>;
-  const gone = q?.lines.filter((l) => !l.available) ?? [];
+  const gone = q?.lines.filter((l) => !l.available) ?? [], later = q?.later ?? [], when = q?.slot ?? slot, mixed = later.length > 0 && q!.lines.some((l) => l.available && !later.some((s) => s.id === l.store_id));
   async function submit(e: React.FormEvent) {
     e.preventDefault(); if (!q || busy) return; setErr(""); setBusy(true);
     try {
@@ -35,7 +35,7 @@ export default function CheckoutForm({ corner, city, slot, last, otp, near, map 
         }
         setConfirmed(true);
       }
-      const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total, lat: door?.lat, lng: door?.lng });
+      const r = await checkout({ ...f, bag: JSON.parse(ids), expected: q.total, slot: q.slot?.label, lat: door?.lat, lng: door?.lng });
       if (r.ok) { setPlaced(true); clear(); router.push("/orders/" + r.code); return; }
       setErr(r.error); setQ(await quote(JSON.parse(ids)));
     } catch { setErr("Something went wrong. Your order was not confirmed. Check Orders before trying again."); }
@@ -57,11 +57,12 @@ export default function CheckoutForm({ corner, city, slot, last, otp, near, map 
           {codeSent && !confirmed && <button type="button" className="btn ghost sm" disabled={busy} onClick={resend}>Send a new code</button>}
           <label>Note for the Runner (optional)<input value={f.note} onChange={up("note")} maxLength={200} placeholder="Ring the bell twice" /></label></section>
         <section className="card"><h2>How will you pay?</h2><div className="pays">{[["upi", "UPI at the door", "One scan covers every store"], ["cash", "Cash at the door", "Keep change ready if you can"]].map(([v, t, d]) => <label key={v} className={f.pay === v ? "on" : ""}><input type="radio" name="pay" value={v} checked={f.pay === v} onChange={up("pay")} /><span><b>{t}</b><small>{d}</small></span></label>)}</div></section></div>
-      <aside className="card"><h2>Your Bag</h2><p className="mute">{slot.live ? "Arrives in " : "Arrives "}{slot.label}</p>
+      <aside className="card"><h2>Your Bag</h2><p className="mute">{when.live ? "Arrives in " : "Arrives: "}{when.label}</p>
+        {later.length > 0 && <div className="note warn">{later.map((s) => `${s.name}: ${s.opens.replace(/^[OC]/, (x) => x.toLowerCase())}`).join(". ")}. {q?.slot ? "Your whole Bag comes together then." : "These shops are never open at the same time, so please order separately."}{mixed && <> <button type="button" className="btn ghost sm" onClick={() => q!.lines.forEach((l) => later.some((s) => s.id === l.store_id) && bag[l.id] && set(bag[l.id].p, 0))}>Remove their items to get the rest sooner</button></>}</div>}
         {!q ? <p className="mute">Checking prices…</p> : <>{gone.length > 1 && <p className="note warn">{gone.length} items can&apos;t be ordered right now. <button type="button" className="btn ghost sm" onClick={() => gone.forEach((l) => bag[l.id] && set(bag[l.id].p, 0))}>Remove them all</button></p>}{q.lines.map((l) => <div className={"bagline" + (l.available ? "" : " gone")} key={l.id}><span className="thumb"><Pic p={l} /></span><span className="grow"><b>{l.name}</b><small>{l.available ? `${l.qty} × ${rupees(l.price)} · ${l.store_name}` : l.paused ? `${l.store_name} is closed` : "Sold out"}</small></span>{l.available ? <b>{rupees(l.price * l.qty)}</b> : <button type="button" className="btn ghost sm" onClick={() => set(bag[l.id].p, 0)}>Remove</button>}</div>)}
           <dl><div><dt>Items</dt><dd>{rupees(q.subtotal)}</dd></div><div><dt>Delivery</dt><dd>{rupees(q.fee)}</dd></div><div className="sum"><dt>To pay</dt><dd>{rupees(q.total)}</dd></div></dl></>}
         {err && <p className="err" role="alert">{err}</p>}
-        <button className="btn wide" disabled={busy || !q || gone.length > 0 || q.subtotal < RULES.minBag}>{busy ? "Please wait…" : gone.length ? "Remove unavailable items to order" : q && q.subtotal < RULES.minBag ? `Minimum Bag is ${rupees(RULES.minBag)}` : !confirmed && !codeSent ? "Confirm my number" : `Place order${q ? " · " + rupees(q.total) : ""}`}</button><p className="mute fine">By ordering you agree to our <Link href="/help/terms">terms</Link> and <Link href="/help/refunds">refunds</Link>.</p></aside>
+        <button className="btn wide" disabled={busy || !q || !q.slot || gone.length > 0 || q.subtotal < RULES.minBag}>{busy ? "Please wait…" : gone.length ? "Remove unavailable items to order" : q && q.subtotal < RULES.minBag ? `Minimum Bag is ${rupees(RULES.minBag)}` : !confirmed && !codeSent ? "Confirm my number" : `Place order${q ? " · " + rupees(q.total) : ""}`}</button><p className="mute fine">By ordering you agree to our <Link href="/help/terms">terms</Link> and <Link href="/help/refunds">refunds</Link>.</p></aside>
     </form>
   );
 }

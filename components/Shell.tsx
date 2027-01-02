@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { quote } from "@/lib/actions";
 import { RULES, rupees } from "@/lib/config";
 import { TABS } from "@/lib/home";
 import type { Product } from "@/lib/types";
@@ -58,10 +59,13 @@ function SmallThings() {
 function BagDrawer({ close, slot }: { close: () => void; slot: string }) {
   const { bag, subtotal, storeCount, count } = useBag();
   const items = Object.values(bag), groups = [...new Set(items.map((i) => i.p.store_name))];
+  const [when, setWhen] = useState(slot), ids = JSON.stringify(Object.fromEntries(items.map((i) => [i.p.id, i.qty])));
+  // A shop in the Bag may be shut, which moves the whole delivery.
+  useEffect(() => { let on = true; quote(JSON.parse(ids)).then((q) => on && setWhen(q.slot?.label ?? slot), () => {}); return () => { on = false; }; }, [ids, slot]);
   const short = RULES.minBag - subtotal, saved = items.reduce((t, i) => t + (i.p.mrp - i.p.price) * i.qty, 0);
   return (
     <dialog className="drawer" {...useDialog(close)}><div className="drawerin">
-      <div className="sheethead"><div><h2>Your Bag</h2>{count > 0 && <p className="mute">{storeCount === 1 ? "1 store" : `${storeCount} stores`}, one delivery · {slot}</p>}</div><button className="x" onClick={close} aria-label="Close"><Icon n="close" /></button></div>
+      <div className="sheethead"><div><h2>Your Bag</h2>{count > 0 && <p className="mute">{storeCount === 1 ? "1 store" : `${storeCount} stores`}, one delivery · {when}</p>}</div><button className="x" onClick={close} aria-label="Close"><Icon n="close" /></button></div>
       {!count ? <div className="empty"><Icon n="bag" s={44} /><b>Your Bag is empty</b><p>Add things from any store in your Corner. They all arrive together.</p><button className="btn" onClick={close}>Start shopping</button></div> : <>
         <div className="bagscroll">
           {short > 0 && <div className="meter"><span>Add <b>{rupees(short)}</b> more to reach the {rupees(RULES.minBag)} minimum</span><i><u style={{ transform: `scaleX(${subtotal / RULES.minBag})` }} /></i></div>}

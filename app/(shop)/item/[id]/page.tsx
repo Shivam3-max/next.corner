@@ -6,7 +6,8 @@ import Icon from "@/components/Icons";
 import ProductCard, { AddButton } from "@/components/Product";
 import { SaveButton } from "@/components/Saved";
 import ShareButton from "@/components/ShareButton";
-import { rupees, deliverySlot } from "@/lib/config";
+import { rupees } from "@/lib/config";
+import { orderBefore, slotFor } from "@/lib/hours";
 import { CATEGORIES, MASTER } from "@/lib/catalog";
 import { byCategory, byStore, product } from "@/lib/data";
 import { needCorner } from "@/lib/session";
@@ -27,7 +28,7 @@ export default async function Page({ params }: P) {
           {sizes && <div className="sizepick" role="group" aria-label="Sizes">{sizes.map((o) => <Link key={o.id} href={`/item/${o.id}`} replace scroll={false} className={o.id === p.id ? "on" : ""} aria-current={o.id === p.id}><b>{o.unit}</b>{rupees(o.price)}</Link>)}</div>}
           <div className="buybar"><p className="bigprice"><b>{rupees(p.price)}</b>{p.mrp > p.price && <><s>MRP {rupees(p.mrp)}</s><em>Save {rupees(p.mrp - p.price)}</em></>}</p><AddButton p={p} off={off} big /></div>
           <Link className="soldby" href={`/stores/${p.store_slug}`}><Icon n="store" /><span><small>Sold by</small><b>{p.store_name}</b></span><Icon n="right" s={18} /></Link>
-          <ul className="facts"><li><Icon n="bolt" s={18} />Delivery: {deliverySlot().label}</li><li><Icon n="swap" s={18} />Easy Swap within 24 hours if something&apos;s wrong</li><li><Icon n="chat" s={18} />Not sure? Ask the store from its page</li></ul>
+          <ul className="facts"><li><Icon n="bolt" s={18} />Delivery: {slotFor([p])?.label}</li>{(p.later ?? orderBefore(p)) && <li><Icon n="store" s={18} />{p.store_name}: {p.later ?? orderBefore(p)}</li>}<li><Icon n="swap" s={18} />Easy Swap within 24 hours if something&apos;s wrong</li><li><Icon n="chat" s={18} />Not sure? Ask the store from its page</li></ul>
           <p className="mute tiny">{p.cat === "produce" ? "Photo shows the type of produce. Size and colour vary with the day's stock." : "Packs can change. Check the label before use."}</p></div></div>
       {like.length > 0 && <section><div className="shead"><h2>More like this</h2><Link href={`/category/${p.cat}?sub=${encodeURIComponent(p.sub)}`}>See all<Icon n="right" s={16} /></Link></div><Carousel className="row" label="More like this">{like.map((x) => <ProductCard key={x.id} p={x} />)}</Carousel></section>}
       {more.length > 0 && <section><div className="shead"><h2>Also at {p.store_name}</h2><Link href={`/stores/${p.store_slug}`}>See all<Icon n="right" s={16} /></Link></div><Carousel className="row" label={`Also at ${p.store_name}`}>{more.map((x) => <ProductCard key={x.id} p={x} />)}</Carousel></section>}</>

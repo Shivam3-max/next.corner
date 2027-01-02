@@ -1,21 +1,22 @@
 import { randomInt } from "node:crypto";
 import { all, get, run, tx } from "./db";
-import { RULES, deliverySlot } from "./config";
+import { RULES } from "./config";
+import { laterOf, slotFor } from "./hours";
 import { metres, reach, spot } from "./geo";
 import type { Corner, Order, Part, Item, Product } from "./types";
 
 export class UserError extends Error {}
 const fail = (m: string): never => { throw new UserError(m); };
 
-/** 1 when shop "s" can't take new orders: it paused itself, has never paid, or its fee ran out more than five days ago.
+/** 1 when shop "s" can't take new orders: Admin has not approved it, it paused itself, has never paid, or its fee ran out more than five days ago.
     Worked out on every read, so a shop reopens the moment its payment is recorded. */
-export const CLOSED = `(s.paused=1 OR COALESCE((SELECT max(ends) FROM store_fees WHERE store_id=s.id AND voided_at IS NULL),0)<=unixepoch()*1000-${RULES.feeGraceDays * 864e5})`;
+export const CLOSED = `(s.listed=0 OR s.paused=1 OR COALESCE((SELECT max(ends) FROM store_fees WHERE store_id=s.id AND voided_at IS NULL),0)<=unixepoch()*1000-${RULES.feeGraceDays * 864e5})`;
 export const PRODUCT_SQL = `SELECT p.id,p.store_id,p.cat,p.sub,p.name,p.unit,p.mrp,p.price,p.art,p.color,p.photo,p.in_stock,p.master_id,
-  s.name store_name,s.slug store_slug,${CLOSED} paused FROM products p JOIN stores s ON s.id=p.store_id`;
+  s.name store_name,s.slug store_slug,s.opens,s.closes,s.off_days,${CLOSED} paused FROM products p JOIN stores s ON s.id=p.store_id`;
 
 export function priceBag(cornerId: number, bag: Record<string, number>) {
   const ids = Object.keys(bag).map(Number).filter(Number.isInteger).slice(0, 80);
-  if (!ids.length) return { lines: [], subtotal: 0, fee: 0, total: 0 };
+  if (!ids.length) return { lines: [], subtotal: 0, fee: 0, total: 0, slot: null, later: [] };
   const rows = all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id IN (${ids.map(() => "?").join(",")})`, cornerId, ...ids);
   const lines = rows.map((p) => {
     const n = Number(bag[p.id]);
@@ -24,10 +25,15 @@ export function priceBag(cornerId: number, bag: Record<string, number>) {
   }).filter((l) => l.qty > 0);
   const subtotal = lines.filter((l) => l.available).reduce((t, l) => t + l.price * l.qty, 0);
   const fee = subtotal ? RULES.deliveryFee : 0;
-  return { lines, subtotal, fee, total: subtotal + fee };
+  // One Bag is one delivery, so it waits until every shop in it is open.
+  const shops = [...new Map(lines.filter((l) => l.available).map((l) => [l.store_id, l])).values()];
+  const later = shops.flatMap((l) => { const t = laterOf(l); return t ? [{ id: l.store_id, name: l.store_name, opens: t }] : []; });
+  return { lines, subtotal, fee, total: subtotal + fee, slot: slotFor(shops), later };
 }
 
-export type NewOrder = { customer: string; cornerId: number; bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number };
+export type NewOrder = { customer: string; cornerId: number; bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number;
+  /** The delivery time the shopper saw. Checked, so nobody is surprised when a shop shuts during checkout. */
+  slot?: string };
 
 export function placeOrder(o: NewOrder): string {
   const name = o.name.trim(), phone = o.phone.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, ""), address = o.address.trim();
@@ -47,10 +53,12 @@ export function placeOrder(o: NewOrder): string {
     if (gone) fail(`${gone.name} just went out of stock. Remove it to continue.`);
     if (q.subtotal < RULES.minBag) fail(`The minimum Bag is ₹${RULES.minBag}.`);
     if (q.total !== o.expected) fail("A price changed. Please check the new total and order again.");
+    if (!q.slot) return fail("These shops are never open at the same time. Please order from them separately.");
+    if (o.slot !== undefined && o.slot !== q.slot.label) fail("The delivery time changed. Please check it and order again.");
     const id = Number(run(
       `INSERT INTO orders(customer,corner_id,name,phone,address,note,pay,subtotal,fee,total,lat,lng,status,otp,slot,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'placed',?,?,?)`,
       o.customer, o.cornerId, name, phone, address, o.note.trim().slice(0, 200), o.pay, q.subtotal, q.fee, q.total, door?.lat ?? null, door?.lng ?? null,
-      String(randomInt(1000, 10000)), deliverySlot().label, Date.now()).lastInsertRowid);
+      String(randomInt(1000, 10000)), q.slot.dated, Date.now()).lastInsertRowid);
     const code = "NC" + (1000 + id);
     run("UPDATE orders SET code=? WHERE id=?", code, id);
     for (const sid of new Set(q.lines.map((l) => l.store_id))) {

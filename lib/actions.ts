@@ -6,11 +6,12 @@ import { revalidatePath } from "next/cache";
 import { randomInt } from "node:crypto";
 import { all, get, run, tx, checkPass, hashPass } from "./db";
 import { CATEGORIES } from "./catalog";
-import { RULES } from "./config";
+import { LIVE_SLOT, RULES } from "./config";
 import * as O from "./orders";
 import * as M from "./money";
 import { forget, joinAccount, phoneOf } from "./account";
 import { metres, spot } from "./geo";
+import { readHours } from "./hours";
 import { pinIn, pinInfo, placeLine } from "./pins";
 import { TOKEN, tellProgress, tellRunners, tellShopper, tellStore } from "./push";
 import { newTracker, onTrip, saveSpot } from "./track";
@@ -95,7 +96,7 @@ export async function confirmCode(phone: string, code: string, signIn = false): 
   if (signIn) revalidatePath("/", "layout");
   return { ok: true };
 }
-export async function checkout(f: { bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number }): Promise<Result> {
+export async function checkout(f: { bag: Record<string, number>; expected: number; name: string; phone: string; address: string; note: string; pay: string; lat?: number; lng?: number; slot?: string }): Promise<Result> {
   const c = await myCorner();
   if (!c) return { ok: false, error: "Choose your Corner first." };
   const customer = await ensureShopper();
@@ -104,12 +105,12 @@ export async function checkout(f: { bag: Record<string, number>; expected: numbe
   if (get<{ n: number }>("SELECT count(*) n FROM orders WHERE customer=? AND status IN('placed','packing')", customer)!.n >= 5)
     return { ok: false, error: "You already have 5 orders in progress." };
   let code = "";
-  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay), lat: f.lat, lng: f.lng }); });
+  const r = await guard(() => { code = O.placeOrder({ customer, cornerId: c.id, bag: f.bag ?? {}, expected: Number(f.expected), name: str(f.name, 80), phone: str(f.phone, 20), address: str(f.address, 301), note: str(f.note), pay: str(f.pay), lat: f.lat, lng: f.lng, slot: typeof f.slot === "string" ? f.slot : undefined }); });
   if (!r.ok) return r;
-  const shops = all<{ id: number; phone: string | null; oid: number; n: number }>("SELECT s.id,s.phone,o.id oid,(SELECT sum(qty) FROM order_items WHERE order_store_id=x.id) n FROM order_stores x JOIN stores s ON s.id=x.store_id JOIN orders o ON o.id=x.order_id WHERE o.code=?", code);
+  const shops = all<{ id: number; phone: string | null; oid: number; n: number; slot: string }>("SELECT s.id,s.phone,o.slot,o.id oid,(SELECT sum(qty) FROM order_items WHERE order_store_id=x.id) n FROM order_stores x JOIN stores s ON s.id=x.store_id JOIN orders o ON o.id=x.order_id WHERE o.code=?", code);
   // Alerts go out after the shopper already has their order page.
-  after(() => Promise.all([...shops.flatMap((s) => [alertStore(s.phone, code), tellStore(s.id, { title: "New order " + code, body: `${s.n} item${s.n === 1 ? "" : "s"}. Accept it within 2 minutes.`, url: "/store", loud: true })]),
-    tellRunners(shops[0].oid, { title: "New order " + code, body: `${shops.length} store${shops.length === 1 ? "" : "s"} to collect from.`, url: "/runner" })]));
+  after(() => Promise.all([...shops.flatMap((s) => [alertStore(s.phone, code), tellStore(s.id, { title: "New order " + code, body: `${s.n} item${s.n === 1 ? "" : "s"}. ${s.slot === LIVE_SLOT ? "Accept it within 2 minutes." : "For " + s.slot + "."}`, url: "/store", loud: true })]),
+    tellRunners(shops[0].oid, { title: "New order " + code, body: `${shops.length} store${shops.length === 1 ? "" : "s"} to collect from${shops[0].slot === LIVE_SLOT ? "" : ", " + shops[0].slot}.`, url: "/runner" })]));
   return { ok: true, code };
 }
 export async function cancelOrder(code: string) {
@@ -231,6 +232,26 @@ export async function removeProduct(storeId: number, productId: number): Promise
   const r = await guard(async () => dropProduct(await shopFor(storeId), Number(productId)));
   if (r.ok) refreshShop(); return r;
 }
+/** The shop sets its own hours. Admin may do it while helping the shop join. */
+export async function saveHours(storeId: number, f: { opens: string; closes: string; off: number[] }): Promise<Result> {
+  const r = await guard(async () => {
+    const id = await shopFor(storeId), h = readHours({ opens: str(f.opens, 5), closes: str(f.closes, 5), off: f.off });
+    if (typeof h === "string") throw new O.UserError(h);
+    run("UPDATE stores SET opens=?,closes=?,off_days=? WHERE id=?", h.opens, h.closes, h.off_days, id);
+  });
+  if (r.ok) refreshShop(); return r;
+}
+/** Shoppers see a shop only after Admin approves it here. Hiding it again stops new orders; open ones finish as usual. */
+export async function setListed(storeId: number, on: boolean): Promise<Result> {
+  await needStaff("admin");
+  const id = Number(storeId), s = get<{ listed: number; n: number }>("SELECT listed,(SELECT count(*) FROM products WHERE store_id=stores.id) n FROM stores WHERE id=?", id);
+  if (!s) return { ok: false, error: "Store not found." };
+  if (on && !s.n) return { ok: false, error: "Add this shop's products first." };
+  if (on === !!s.listed) return { ok: true };
+  run(on ? "UPDATE stores SET listed=1,paused=0 WHERE id=?" : "UPDATE stores SET listed=0 WHERE id=?", id);
+  if (on) after(() => tellStore(id, { title: "Your shop is approved", body: "Open your store desk to see what happens next.", url: "/store" }));
+  refreshShop(); revalidatePath("/admin/growth"); return { ok: true };
+}
 /** The shop sets where its money goes. Admin may do it while helping the shop join. */
 export async function savePayTo(storeId: number, f: M.PayToInput): Promise<Result> {
   const r = await guard(async () => M.setPayTo(await shopFor(storeId), f));
@@ -291,6 +312,7 @@ function freeName(base: string) {
   while (get("SELECT 1 x FROM staff WHERE username=?", u) || get("SELECT 1 x FROM stores WHERE slug=?", u)) u = `${base}-${n++}`;
   return u;
 }
+/** Makes the shop and its login so products can be added. Shoppers don't see it until setListed. A Corner can hold any number of shops. */
 export async function openStore(applicationId: number): Promise<Opened> {
   await needStaff("admin");
   const passcode = newPasscode(), pass = hashPass(passcode);
@@ -299,12 +321,9 @@ export async function openStore(applicationId: number): Promise<Opened> {
     const a = get<{ corner_id: number | null; shop: string; phone: string; cat: string; status: string }>("SELECT * FROM applications WHERE id=?", Number(applicationId));
     if (!a || a.status === "approved") throw new O.UserError("This request is already closed.");
     if (!a.corner_id) throw new O.UserError("Create a Corner for this area first.");
-    const spot = get<{ id: number }>("SELECT id FROM spots WHERE corner_id=? AND cat=? AND store_id IS NULL LIMIT 1", a.corner_id, a.cat);
-    if (!spot) throw new O.UserError("No free Spot for this category in that Corner.");
     username = freeName(slugify(a.shop));
     const color = CATEGORIES.find((c) => c.key === a.cat)!.color;
-    const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,phone,paused) VALUES(?,?,?,?,?,?,?,1)", a.corner_id, username, a.shop, a.cat, "New in your Corner", color, a.phone).lastInsertRowid);
-    run("UPDATE spots SET store_id=? WHERE id=?", id, spot.id);
+    const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,phone,listed) VALUES(?,?,?,?,?,?,?,0)", a.corner_id, username, a.shop, a.cat, "New in your Corner", color, a.phone).lastInsertRowid);
     run("INSERT INTO staff(role,ref_id,username,pass) VALUES('store',?,?,?)", id, username, pass);
     run("UPDATE applications SET status='approved' WHERE id=?", Number(applicationId));
   }));
@@ -341,15 +360,14 @@ export async function addCorner(f: { name: string; city: string; pin: string; la
   const slug = slugify(name + "-" + city), alias = name.toLowerCase().replace(/[^a-z0-9 ]/g, "");
   if (get("SELECT 1 x FROM corners WHERE slug=?", slug)) return { ok: false, error: "That Corner already exists." };
   tx(() => {
-    const id = Number(run("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,1000,'soon')", slug, name + " Corner", city, JSON.stringify([pin]), alias, lat, lng).lastInsertRowid);
-    for (const c of [...CATEGORIES.map((c) => c.key), "grocery"]) run("INSERT INTO spots(corner_id,cat) VALUES(?,?)", id, c);
+    run("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,1000,'soon')", slug, name + " Corner", city, JSON.stringify([pin]), alias, lat, lng);
   });
   revalidatePath("/admin/growth"); return { ok: true };
 }
 export async function setCornerLive(id: number): Promise<Result> {
   await needStaff("admin");
-  const c = get<{ s: number; r: number }>("SELECT (SELECT count(*) FROM stores WHERE corner_id=?1) s,(SELECT count(*) FROM runners WHERE corner_id=?1) r", Number(id))!;
-  if (!c.s || !c.r) return { ok: false, error: "A Corner needs at least one store and one Runner before it opens." };
+  const c = get<{ s: number; r: number }>("SELECT (SELECT count(*) FROM stores WHERE corner_id=?1 AND listed=1) s,(SELECT count(*) FROM runners WHERE corner_id=?1) r", Number(id))!;
+  if (!c.s || !c.r) return { ok: false, error: "A Corner needs at least one approved shop and one Runner before it opens." };
   run("UPDATE corners SET status='live' WHERE id=?", Number(id)); revalidatePath("/admin/growth"); return { ok: true };
 }
 

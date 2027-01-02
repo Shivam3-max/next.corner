@@ -32,7 +32,7 @@ export default async function Page({ params }: { params: Promise<{ code: string 
   const points: MapPoint[] = [...(door ? [{ ...door, id: "home", kind: "home" as const, label: "Your door" }] : []), ...(rider ? [{ lat: rider.lat, lng: rider.lng, id: "runner", kind: "runner" as const, label: "Your Runner" }] : [])];
   return (
     <div className="track">{active && <Refresh every={4000} />}
-      <div><section className={"trackhead " + o.status} aria-live="polite"><small>Order {o.code}{active ? ` · ${o.slot}` : ""}</small><h1>{HEAD[o.status][0]}</h1><p>{o.status === "placed" && o.slot !== LIVE_SLOT ? "Stores open at 8 am and will confirm then." : HEAD[o.status][1]}</p>
+      <div><section className={"trackhead " + o.status} aria-live="polite"><small>Order {o.code}{active ? ` · ${o.slot}` : ""}</small><h1>{HEAD[o.status][0]}</h1><p>{o.status === "placed" && o.slot !== LIVE_SLOT ? "Your stores confirm when they open." : HEAD[o.status][1]}</p>
         {at >= 0 && <ol className="steps">{["Placed", "Packing", "On the way", "Delivered"].map((s, i) => <li key={s} className={i <= at ? "done" : ""}><i>{i <= at && <Icon n="check" s={14} />}</i>{s}</li>)}</ol>}</section>
         {out && <section className="card livemap"><div className="shead"><h2>{far === null ? rider ? "Your Runner is moving" : "Your Runner has every bag" : far < 120 ? "Your Runner is at your door" : `About ${ridingMinutes(far)} min away`}</h2>{far !== null && far >= 120 && <span className="pill on_the_way">{distance(far)}</span>}</div>
           {conf && points.length > 0 && <GMap conf={conf} centre={points[points.length - 1]} points={points} label="Map of your Runner and your door" />}

@@ -1,11 +1,11 @@
 # Field plan: filling the first Corner
 
-Goal: **one sector, one shop for each need, 15 shops.** Finish one Corner before starting the next.
+Goal: **one sector, every kind of shop, 30 shops.** Finish one Corner before starting the next.
 
 ## Who to sign first
 
 Sign the shops people order from every week. They bring shoppers for everyone else. Use the "Shops to sign" tab in the
-tracker, with three choices for each need. Pick the shop that already delivers on foot or takes orders by phone.
+tracker, with three choices for each need, then add a second and third shop of each kind. Pick the shop that already delivers on foot or takes orders by phone.
 
 ## Carry with you
 
@@ -19,7 +19,7 @@ tracker, with three choices for each need. Pick the shop that already delivers o
 2. **Show:** open their category in the app and let them add a product they sell.
 3. **Money:** "You set your prices. The customer pays us once, we pay you every day, the full price of your items, and you see every rupee on your phone."
 4. **Price:** ₹1,999 a month, flat. Nothing per order. The customer pays ₹20 delivery, not the shop.
-5. **Ask:** "Spots for your kind of shop are limited here. Shall I hold one for you?"
+5. **Ask:** "Shall I add your shop now, so it is ready when this market opens?"
 6. **Close:** fill the form, take the fee, record it in Admin, and show the receipt before you leave.
 
 Go in quiet hours and avoid the evening rush.
@@ -39,7 +39,7 @@ Go in quiet hours and avoid the evening rush.
 
 - Never promise a number of orders or earnings.
 - We promise daily payment, so pay every shop each day. One missed day costs more trust than any advert wins.
-- Tell every shop: it opens after the first ₹1,999 is paid. Add its products first, so it is ready to sell the same day.
+- Tell every shop: shoppers see it after you approve it in Admin and the first ₹1,999 is paid. Add its products first, so it is ready to sell the same day.
 - Tell every shop: if the monthly fee is more than 5 days late, it closes to new orders until it pays.
 - Record every payment the same minute. Cash without a receipt is the fastest way to lose trust.
 - Never ask for or write down a UPI PIN, OTP or bank password.
@@ -47,7 +47,7 @@ Go in quiet hours and avoid the evening rush.
 
 ## After a yes, within 48 hours
 
-Approve the request in Admin, hand over the login, tick 100 products together, take the shop-front photo, and place one test order.
+Press Create shop login in Admin and hand it over. Tick 100 products together, set the opening hours, take the shop-front photo, then press Approve and list. Place one test order.
 
 ## First two weeks
 

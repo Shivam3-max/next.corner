@@ -9,7 +9,8 @@ process.env.DATABASE_FILE = join(mkdtempSync(join(tmpdir(), "nc-")), "t.db");
 const { all, get, run } = await import("../lib/db.ts");
 const O = await import("../lib/orders.ts");
 const S = await import("../lib/services.ts");
-const { deliverySlot, RULES } = await import("../lib/config.ts");
+const { RULES } = await import("../lib/config.ts");
+const { deliverySlot } = await import("../lib/hours.ts");
 const { storeMonth, monthStart } = await import("../lib/money.ts");
 
 // Fixed prices, so changing the catalogue never breaks these tests.
@@ -21,9 +22,8 @@ const base = (bag, expected, x = {}) => ({ customer: "me", cornerId: 1, bag, exp
 const place = (bag, x) => get("SELECT * FROM orders WHERE code=?", O.placeOrder(base(bag, O.priceBag(1, bag).total, x)));
 const order = (id) => get("SELECT * FROM orders WHERE id=?", id);
 
-test("a Corner opens with 15 stores and 15 filled Spots", () => {
+test("the demo Corner opens with its shops and fair prices", () => {
   assert.equal(get("SELECT count(*) n FROM stores WHERE corner_id=1").n, 15);
-  assert.equal(get("SELECT count(*) n FROM spots WHERE corner_id=1 AND store_id IS NOT NULL").n, 15);
   assert.equal(get("SELECT count(*) n FROM products WHERE price>mrp").n, 0);
 });
 test("one Bag, two stores, one delivery", () => {

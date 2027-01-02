@@ -43,7 +43,7 @@ The dashboard gives 24 to 48 hours for checking an added website. A new account 
 ### Message to send Razorpay support
 
 > We are RelyTask Solutions and already have an approved account for our agency website. We are launching NextCorner, a neighbourhood
-> shopping platform run by the same business, with the same PAN and GST. About fifteen independent shops list products. Each shop pays us a
+> shopping platform run by the same business, with the same PAN and GST. Independent neighbourhood shops list products after we approve each one. Each shop pays us a
 > fixed monthly platform fee of ₹1,999. Later we would also like customers to pay us once for an order that may include items from several shops, and we would pay
 > each shop its share daily.
 >
@@ -74,7 +74,7 @@ Replace the domain with yours.
 
 ### Text to paste: what the business does
 
-> NextCorner is a neighbourhood shopping platform owned and run by RelyTask Solutions. About fifteen independent local shops in one
+> NextCorner is a neighbourhood shopping platform owned and run by RelyTask Solutions. Independent local shops in one
 > area list their products on it, and one shared delivery person brings orders to customers nearby. Each shop pays RelyTask Solutions
 > a fixed monthly platform fee of ₹1,999. We need the payment gateway on this website to collect that monthly fee online and give each
 > shop a receipt. We will ask for separate approval before collecting customer order payments on behalf of the shops.

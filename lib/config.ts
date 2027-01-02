@@ -17,13 +17,5 @@ export const RULES = {
   maxQty: 12,
 };
 
-const istHour = (now: number) =>
-  Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(now));
-
 export const LIVE_SLOT = "15–30 min";
-export function deliverySlot(now = Date.now()) {
-  const h = istHour(now);
-  if (h >= RULES.openHour && h < RULES.closeHour) return { live: true, label: LIVE_SLOT };
-  return { live: false, label: h < RULES.openHour ? "Today, 8–10 am" : "Tomorrow, 8–10 am" };
-}
 export const rupees = (n: number) => "₹" + n.toLocaleString("en-IN");
