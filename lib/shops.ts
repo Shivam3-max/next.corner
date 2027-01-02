@@ -4,7 +4,7 @@ import { laterOf, type Hours } from "./hours";
 import { feeSql, feeState, startFees } from "./money";
 import { UserError } from "./orders";
 
-type Row = Hours & { id: number; corner_id: number; corner: string; corner_status: string; demo: number; name: string; cat: string; owner: string | null; phone: string | null; address: string | null; listed: number; paused: number; sent_at: number | null; review_note: string | null; items: number; ends: number | null; held: number; staff: number | null };
+type Row = Hours & { id: number; corner_id: number; corner: string; corner_status: string; demo: number; created_by: number | null; created_at: number | null; lat: number | null; name: string; cat: string; owner: string | null; phone: string | null; address: string | null; listed: number; paused: number; sent_at: number | null; review_note: string | null; items: number; ends: number | null; held: number; staff: number | null };
 /** What a shop must finish, in order, before it can ask to be listed. */
 export type Step = { key: "details" | "hours" | "products" | "fee"; title: string; done: boolean };
 const stepsOf = (s: Row): Step[] => [
@@ -15,11 +15,11 @@ const stepsOf = (s: Row): Step[] => [
 ];
 /** Every shop with the one thing that decides whether shoppers see it, in plain words. */
 export function shopStates(id?: number) {
-  return all<Row>(`SELECT s.id,s.corner_id,c.name corner,c.status corner_status,c.demo,s.name,s.cat,s.owner,s.phone,s.address,s.listed,s.paused,s.sent_at,s.review_note,s.opens,s.closes,s.off_days,(SELECT count(*) FROM products WHERE store_id=s.id) items,
+  return all<Row>(`SELECT s.id,s.corner_id,c.name corner,c.status corner_status,c.demo,s.created_by,s.created_at,s.lat,s.name,s.cat,s.owner,s.phone,s.address,s.listed,s.paused,s.sent_at,s.review_note,s.opens,s.closes,s.off_days,(SELECT count(*) FROM products WHERE store_id=s.id) items,
     ${feeSql("s.id")},(SELECT id FROM staff WHERE role='store' AND ref_id=s.id) staff
     FROM stores s JOIN corners c ON c.id=s.corner_id WHERE ?1 IS NULL OR s.id=?1 ORDER BY s.cat,s.id`, id ?? null).map((s) => {
     const fee = feeState(s.ends, Date.now(), s.held).state, shown = !!s.listed && fee !== "never" && s.items > 0, steps = stepsOf(s), left = steps.filter((x) => !x.done), ready = !left.length, waiting = !s.listed && ready && s.sent_at !== null;
-    const state = !s.listed ? (waiting ? "Waiting for your approval" : ready ? "Ready, request not sent" : `Setting up, ${steps.length - left.length} of ${steps.length} done`) : fee === "never" ? "Approved. Shows after its first fee" : !s.items ? "Approved. Shows after it adds products" : s.corner_status !== "live" ? "Approved. Opens with its Corner" : fee === "closed" ? "Closed, fee unpaid" : s.paused ? "Paused by the shop" : laterOf(s) ?? "Open";
+    const state = !s.listed ? (waiting ? "Waiting for approval" : ready ? "Ready, request not sent" : `Setting up, ${steps.length - left.length} of ${steps.length} done`) : fee === "never" ? "Approved. Shows after its first fee" : !s.items ? "Approved. Shows after it adds products" : s.corner_status !== "live" ? "Approved. Opens with its Corner" : fee === "closed" ? "Closed, fee unpaid" : s.paused ? "Paused by the shop" : laterOf(s) ?? "Open";
     return { ...s, fee, shown, steps, left, ready, waiting, state };
   });
 }
@@ -34,7 +34,7 @@ export function freeName(text: string) {
 }
 export type NewShop = { cornerId: number; shop: string; owner: string; phone: string; cat: string; passcode: string };
 /** A shopkeeper opens their own account. Nothing shows to shoppers until the shop is set up, paid for and approved. Returns the login's ID. */
-export function createShop(f: NewShop): number {
+export function createShop(f: NewShop, by: number | null = null): number {
   if (f.passcode.length < 8) throw new UserError("Choose a passcode of 8 characters or more.");
   if (f.passcode.includes(f.phone)) throw new UserError("Your passcode can't contain your mobile number.");
   const pass = hashPass(f.passcode);
@@ -42,7 +42,7 @@ export function createShop(f: NewShop): number {
     if (!get("SELECT 1 x FROM corners WHERE id=?", f.cornerId)) throw new UserError("Please choose where your shop is.");
     if (get("SELECT 1 x FROM staff WHERE username=?", f.phone)) throw new UserError("This mobile number already has a shop. Please sign in.");
     const color = CATEGORIES.find((c) => c.key === f.cat)!.color;
-    const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,phone,owner,listed) VALUES(?,?,?,?,?,?,?,?,0)", f.cornerId, freeName(f.shop), f.shop, f.cat, "New in your Corner", color, f.phone, f.owner).lastInsertRowid);
+    const id = Number(run("INSERT INTO stores(corner_id,slug,name,cat,tagline,color,phone,owner,listed,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,0,?,?)", f.cornerId, freeName(f.shop), f.shop, f.cat, "New in your Corner", color, f.phone, f.owner, Date.now(), by).lastInsertRowid);
     return Number(run("INSERT INTO staff(role,ref_id,username,pass) VALUES('store',?,?,?)", id, f.phone, pass).lastInsertRowid);
   });
 }

@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, app TEXT CHECK(app IN
 CREATE TABLE IF NOT EXISTS accounts(phone TEXT PRIMARY KEY, customer TEXT UNIQUE, created_at INTEGER);
 CREATE TABLE IF NOT EXISTS pay_to(store_id INTEGER PRIMARY KEY REFERENCES stores(id), name TEXT, upi TEXT, account TEXT, ifsc TEXT, changes INTEGER DEFAULT 0, at INTEGER);
 CREATE TABLE IF NOT EXISTS links(device TEXT PRIMARY KEY, customer TEXT);
+CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, at INTEGER, staff_id INTEGER, who TEXT, what TEXT, corner_id INTEGER, store_id INTEGER);
+CREATE INDEX IF NOT EXISTS activity_store ON activity(store_id);
+CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY, corner_id INTEGER, area TEXT, staff_id INTEGER, shop TEXT, owner TEXT, phone TEXT, cat TEXT, address TEXT, status TEXT CHECK(status IN('new','interested','later','no','joined')), next_at INTEGER, store_id INTEGER, created_at INTEGER, updated_at INTEGER);
+CREATE INDEX IF NOT EXISTS leads_staff ON leads(staff_id);
+CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES leads(id), staff_id INTEGER, who TEXT, status TEXT, note TEXT, at INTEGER);
+CREATE INDEX IF NOT EXISTS visits_lead ON visits(lead_id);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, store_id INTEGER, who TEXT, body TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS cash_ins(id INTEGER PRIMARY KEY, staff_id INTEGER REFERENCES staff(id), amount INTEGER CHECK(amount>0), who TEXT, created_at INTEGER, voided_at INTEGER);
+CREATE TABLE IF NOT EXISTS searches(day INTEGER, corner_id INTEGER, q TEXT, found INTEGER, n INTEGER, PRIMARY KEY(day,corner_id,q));
+CREATE INDEX IF NOT EXISTS orders_made ON orders(created_at);
 `;
 
 function passcode(name: string, demo: string) {
@@ -109,6 +119,12 @@ function open() {
   if (addColumn(d, "stores", "listed INTEGER NOT NULL DEFAULT 0")) d.exec("UPDATE stores SET listed=1");
   for (const c of ["paid_at INTEGER", "paid_how TEXT", "paid_ref TEXT", "matched_at INTEGER", "rzp_order TEXT", "refund_due INTEGER DEFAULT 0", "refunded_at INTEGER"]) addColumn(d, "orders", c);
   addColumn(d, "corners", "demo INTEGER NOT NULL DEFAULT 0");
+  // Team members are admin rows with a job. The owner has none. Code asking for plain "admin" gets only the owner.
+  for (const c of ["job TEXT", "name TEXT", "phone TEXT", "perms TEXT", "corners TEXT", "target INTEGER", "must_change INTEGER NOT NULL DEFAULT 0", "seen_at INTEGER"]) addColumn(d, "staff", c);
+  for (const c of ["created_at INTEGER", "created_by INTEGER"]) addColumn(d, "stores", c);
+  for (const c of ["accepted_at INTEGER", "ready_at INTEGER", "picked_at INTEGER"]) addColumn(d, "order_stores", c);
+  // held_by: the team member still carrying this cash. to_check: typed in by hand, not yet seen in the bank.
+  for (const c of ["held_by INTEGER", "by_staff INTEGER", "to_check INTEGER NOT NULL DEFAULT 0"]) addColumn(d, "store_fees", c);
   d.exec("UPDATE orders SET paid_at=delivered_at,paid_how=pay WHERE status='delivered' AND paid_at IS NULL");
   d.exec("BEGIN IMMEDIATE");
   try {

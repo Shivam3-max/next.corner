@@ -37,7 +37,7 @@ const wipe = () => {
   const who = `(SELECT id FROM staff WHERE (role='store' AND ref_id IN ${s}) OR (role='runner' AND ref_id IN ${r}))`;
   for (const q of [`swaps WHERE order_item_id IN (SELECT id FROM order_items WHERE order_store_id IN ${x})`, `order_items WHERE order_store_id IN ${x}`, `order_stores WHERE order_id IN ${o}`, `orders WHERE corner_id IN ${c}`,
     `payouts WHERE store_id IN ${s}`, `handovers WHERE runner_id IN ${r}`, `runner_spots WHERE runner_id IN ${r}`, `trackers WHERE runner_id IN ${r}`, `questions WHERE store_id IN ${s}`, `store_fees WHERE store_id IN ${s}`, `fee_orders WHERE store_id IN ${s}`,
-    `pay_to WHERE store_id IN ${s}`, `products WHERE store_id IN ${s}`, `devices WHERE staff_id IN ${who}`, `staff WHERE id IN ${who}`, `runners WHERE corner_id IN ${c}`, `stores WHERE corner_id IN ${c}`, `applications WHERE corner_id IN ${c}`, "corners WHERE demo=1"]) run("DELETE FROM " + q);
+    `pay_to WHERE store_id IN ${s}`, `notes WHERE store_id IN ${s}`, `activity WHERE corner_id IN ${c}`, `leads WHERE corner_id IN ${c}`, `searches WHERE corner_id IN ${c}`, `products WHERE store_id IN ${s}`, `devices WHERE staff_id IN ${who}`, `staff WHERE id IN ${who}`, `runners WHERE corner_id IN ${c}`, `stores WHERE corner_id IN ${c}`, `applications WHERE corner_id IN ${c}`, "corners WHERE demo=1"]) run("DELETE FROM " + q);
 };
 export const removeDemo = () => tx(() => { wipe(); mark("removed"); });
 

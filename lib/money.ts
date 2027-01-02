@@ -87,8 +87,24 @@ export const takeCash = (runnerId: number, amount: number) => tx(() => {
 });
 export const voidHandover = (id: number) => { if (!run("UPDATE handovers SET voided_at=? WHERE id=? AND voided_at IS NULL", Date.now(), id).changes) fail("Entry not found."); };
 
+/** Shop fee cash carried by team members. Counted the same way as Runner cash. */
+export function teamCash(staffId: number | null = null) {
+  return all<{ id: number; name: string; got: number; given: number; held: number }>(
+    `SELECT *,got-given held FROM (SELECT f.id,f.name,
+      (SELECT COALESCE(sum(amount),0) FROM store_fees WHERE held_by=f.id AND voided_at IS NULL) got,
+      (SELECT COALESCE(sum(amount),0) FROM cash_ins WHERE staff_id=f.id AND voided_at IS NULL) given FROM staff f WHERE f.job IS NOT NULL AND (?1 IS NULL OR f.id=?1)) ORDER BY name`, staffId);
+}
+export const takeTeamCash = (staffId: number, amount: number, who: string) => tx(() => {
+  const r = teamCash(staffId)[0];
+  if (!r) return fail("Team member not found.");
+  if (!Number.isInteger(amount) || amount < 1) fail("Enter the cash you received, in whole rupees.");
+  if (amount > r.held) fail(`${r.name} is holding ₹${r.held}. You can't take more than that.`);
+  run("INSERT INTO cash_ins(staff_id,amount,who,created_at) VALUES(?,?,?,?)", staffId, amount, who, Date.now());
+});
+export const voidTeamCash = (id: number) => { if (!run("UPDATE cash_ins SET voided_at=? WHERE id=? AND voided_at IS NULL", Date.now(), id).changes) fail("Entry not found."); };
+
 /* ---------- what shops pay NextCorner ---------- */
-export type Fee = { id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number | null; ends: number | null; created_at: number; voided_at: number | null };
+export type Fee = { held_by: number | null; by_staff: number | null; to_check: number; id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number | null; ends: number | null; created_at: number; voided_at: number | null };
 /** Demo receipts are numbered below zero, so real receipt numbers never skip. */
 export const receiptNo = (id: number) => (id < 0 ? "DEMO-" : "NCR-") + String(Math.abs(id)).padStart(4, "0");
 export const feesOf = (storeId: number) => all<Fee>("SELECT * FROM store_fees WHERE store_id=? ORDER BY abs(id) DESC LIMIT 12", storeId);
@@ -104,10 +120,16 @@ export const paidUntil = (storeId: number) => get<{ e: number | null }>("SELECT 
 /** SQL for the two facts feeState needs about a shop, given the column holding its ID. */
 export const feeSql = (id: string) => `(SELECT max(ends) FROM store_fees WHERE store_id=${id} AND voided_at IS NULL) ends,(SELECT count(*) FROM store_fees WHERE store_id=${id} AND voided_at IS NULL AND starts IS NULL) held`;
 export const feeOf = (storeId: number, now = Date.now()) => { const f = get<{ ends: number | null; held: number }>(`SELECT ${feeSql("?1")}`, storeId)!; return feeState(f.ends, now, f.held); };
-export function recordFee(storeId: number, method: string, ref: string, now = Date.now()) {
+/** Who typed a payment in. `office` people bank it themselves. Anyone else carries the cash until the office takes it. */
+export type By = { id: number; office: boolean };
+export function recordFee(storeId: number, method: string, ref: string, now = Date.now(), by?: By) {
   if (method !== "cash" && method !== "online") fail("Choose cash or online.");
   if (method === "online" && ref.trim().length < 4) fail("Enter the payment reference number.");
-  return tx(() => addFee(storeId, RULES.storeFee, method, ref, now));
+  return tx(() => {
+    const id = addFee(storeId, RULES.storeFee, method, ref, now);
+    if (by) run("UPDATE store_fees SET by_staff=?,held_by=?,to_check=? WHERE id=?", by.id, !by.office && method === "cash" ? by.id : null, !by.office && method === "online" ? 1 : 0, id);
+    return id;
+  });
 }
 function addFee(storeId: number, amount: number, method: string, ref: string, now = Date.now()) {
   if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");

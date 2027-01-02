@@ -9,6 +9,8 @@ import { CATEGORIES } from "./catalog";
 import { LIVE_SLOT, RULES } from "./config";
 import * as O from "./orders";
 import * as M from "./money";
+import { addLead, addMember, editMember, freshPasscode, newPasscode, note, starterTeam, switchMember, visitLead, type LeadInput, type Login, type MemberInput } from "./staffing";
+import { homeOf, type Me, type Perm } from "./team";
 import { DEMO_PIN, isDemoShop, makeDemo, removeDemo } from "./demo";
 import { forget, joinAccount, phoneOf } from "./account";
 import { metres, spot } from "./geo";
@@ -19,7 +21,7 @@ import { TOKEN, tellProgress, tellRunners, tellShopper, tellStore } from "./push
 import { newTracker, onTrip, saveSpot } from "./track";
 import { alertStore, geocode, otpRequired, pinAt, reviewCode, payOrdersOnline, paymentSignatureOk, razorpayOn, razorpayOrder, sendOtp } from "./services";
 import { saveSettings, upiOk, type Settings } from "./settings";
-import { cookieOpts, device, ensureShopper, myCorner, needStaff, sha, shopper, staff, startSession, type Role } from "./session";
+import { anyStaff, cookieOpts, device, editsPayTo, editsShop, ensureShopper, member, myCorner, needStaff, needTeam, opensShop, reaches, takesFee, sha, shopper, staff, startSession, type Role } from "./session";
 import { importSheet, type Preview } from "./sheet";
 import { dropProduct, listReady, putProduct, type Pick as Picked } from "./ready";
 import { dropPhoto, savePhoto } from "./photos";
@@ -175,7 +177,9 @@ export async function login(_: unknown, fd: FormData): Promise<{ error: string }
   const s = get<{ id: number; pass: string }>("SELECT id,pass FROM staff WHERE username=? AND role=? AND off=0", user, role);
   if (!checkPass(pass, s?.pass ?? DUMMY) || !s) { run("INSERT INTO attempts VALUES(?,?)", key, now); return { error: "That username or passcode is not right." }; }
   run("DELETE FROM attempts WHERE key=?", key);
-  await startSession(s.id);
+  await startSession(s.id); run("UPDATE staff SET seen_at=? WHERE id=?", now, s.id);
+  const team = role === "admin" ? get<{ id: number; name: string | null }>("SELECT id,name FROM staff WHERE id=?", s.id) : null;
+  if (team) note({ id: team.id, name: team.name ?? "Owner" }, "Signed in");
   redirect("/" + role);
 }
 const DUMMY = hashPass("no such account");
@@ -205,15 +209,42 @@ export async function markUnavailable(itemId: number) {
   const s = await needStaff("store");
   const r = await moved(get<{ order_id: number }>("SELECT x.order_id FROM order_items i JOIN order_stores x ON x.id=i.order_store_id WHERE i.id=?", Number(itemId))?.order_id, () => O.itemUnavailable(Number(itemId), s.ref_id)); revalidatePath("/store"); return r;
 }
-/** A store may edit only itself. Admin may edit any store, to help it join. */
-async function shopFor(storeId: number) {
+type ShopRow = { corner_id: number; created_by: number | null; listed: number };
+/** A store may edit only itself. A team member may edit the shops their permissions cover. */
+async function shopFor(storeId: number, may: (me: Me, s: ShopRow) => boolean = editsShop) {
   const me = await staff("store");
   if (me) { if (me.ref_id !== Number(storeId)) throw new O.UserError("You can only change your own store."); return me.ref_id; }
-  await needStaff("admin");
-  if (!get("SELECT 1 x FROM stores WHERE id=?", Number(storeId))) throw new O.UserError("Store not found.");
+  const team = await needTeam(), s = get<ShopRow>("SELECT corner_id,created_by,listed FROM stores WHERE id=?", Number(storeId));
+  if (!s) throw new O.UserError("Store not found.");
+  if (!may(team, s)) throw new O.UserError("Your login can't change this. Ask the owner.");
   return Number(storeId);
 }
-const refreshShop = () => { revalidatePath("/store", "layout"); revalidatePath("/admin/stores", "layout"); };
+/** After a change to a shop: show it everywhere, and if a team member made it, write it down. */
+async function refreshShop(storeId?: number, what?: string) {
+  revalidatePath("/store", "layout"); revalidatePath("/admin", "layout");
+  const me = storeId && what ? await member() : null;
+  if (me) note(me, what!, { store: Number(storeId) });
+}
+
+/** What a team action is about: its Corner decides who may do it, its name goes in the history. */
+const ABOUT = {
+  store: "SELECT corner_id c,id s,name n FROM stores WHERE id=?",
+  order: "SELECT corner_id c,NULL s,code n FROM orders WHERE id=?",
+  runner: "SELECT corner_id c,NULL s,name n FROM runners WHERE id=?",
+  corner: "SELECT id c,NULL s,name n FROM corners WHERE id=?",
+  fee: "SELECT s.corner_id c,s.id s,'₹'||f.amount||' from '||s.name n FROM store_fees f JOIN stores s ON s.id=f.store_id WHERE f.id=?",
+  payout: "SELECT s.corner_id c,s.id s,'₹'||p.amount||' to '||s.name n FROM payouts p JOIN stores s ON s.id=p.store_id WHERE p.id=?",
+  handover: "SELECT r.corner_id c,NULL s,'₹'||h.amount||' from '||r.name n FROM handovers h JOIN runners r ON r.id=h.runner_id WHERE h.id=?",
+  login: "SELECT COALESCE(s.corner_id,r.corner_id) c,s.id s,COALESCE(s.name,r.name) n FROM staff f LEFT JOIN stores s ON f.role='store' AND s.id=f.ref_id LEFT JOIN runners r ON f.role='runner' AND r.id=f.ref_id WHERE f.role<>'admin' AND f.id=?",
+} as const;
+/** Every team action goes through here: permission first, then Corner, then the work, then the history line. "{}" becomes the name. */
+async function teamDo(perm: Perm, on: [keyof typeof ABOUT, number], what: string, fn: (me: Me) => unknown): Promise<Result> {
+  const me = await needTeam(perm), t = get<{ c: number | null; s: number | null; n: string }>(ABOUT[on[0]], Number(on[1]) || 0);
+  if (!t || !reaches(me, t.c)) return { ok: false, error: "Not found, or not in your Corners." };
+  const r = await guard(() => fn(me));
+  if (r.ok) note(me, what.replace("{}", t.n ?? ""), { corner: t.c, store: t.s });
+  revalidatePath("/admin", "layout"); return r;
+}
 
 export type Imported = { ok: true; preview: Preview } | { ok: false; error: string };
 export async function importProducts(storeId: number, save: boolean, fd: FormData): Promise<Imported> {
@@ -221,7 +252,7 @@ export async function importProducts(storeId: number, save: boolean, fd: FormDat
   const file = fd.get("file");
   const r = await guard(async () => { const id = await shopFor(storeId); if (!(file instanceof File)) throw new O.UserError("Choose a file first."); preview = await importSheet(id, file, save === true); });
   if (!r.ok) return r;
-  if (save) refreshShop();
+  if (save) await refreshShop(storeId, "Added products from a sheet");
   return { ok: true, preview: preview! };
 }
 export async function uploadProductPhoto(storeId: number, productId: number, fd: FormData): Promise<Result> {
@@ -231,7 +262,7 @@ export async function uploadProductPhoto(storeId: number, productId: number, fd:
     const name = await savePhoto(fd.get("photo") as File, "product");
     run("UPDATE products SET photo=? WHERE id=?", name, Number(productId)); await dropPhoto(p.photo);
   });
-  if (r.ok) refreshShop(); return r;
+  if (r.ok) await refreshShop(storeId, "Changed a product photo"); return r;
 }
 export async function uploadShopPhoto(storeId: number, fd: FormData): Promise<Result> {
   const r = await guard(async () => {
@@ -239,18 +270,18 @@ export async function uploadShopPhoto(storeId: number, fd: FormData): Promise<Re
     const name = await savePhoto(fd.get("photo") as File, "shop");
     run("UPDATE stores SET photo=? WHERE id=?", name, id); await dropPhoto(old.photo);
   });
-  if (r.ok) refreshShop(); return r;
+  if (r.ok) await refreshShop(storeId, "Changed the shop photo"); return r;
 }
 /** Without `name` only the price and stock change. With it, every detail does. A new product's ID comes back as `code`. */
 export async function saveProduct(storeId: number, f: { id?: number; name?: string; unit?: string; mrp?: number; price: number; in_stock: boolean; sub?: string }): Promise<Result> {
   let code = "";
   const r = await guard(async () => { code = String(putProduct(await shopFor(storeId), f)); });
   if (!r.ok) return r;
-  refreshShop(); return { ok: true, code };
+  await refreshShop(storeId, `${f.id ? "Changed" : "Added"} ${get<{ name: string }>("SELECT name FROM products WHERE id=?", Number(code))?.name ?? "a product"}, ₹${Number(f.price)}`); return { ok: true, code };
 }
 export async function removeProduct(storeId: number, productId: number): Promise<Result> {
   const r = await guard(async () => dropProduct(await shopFor(storeId), Number(productId)));
-  if (r.ok) refreshShop(); return r;
+  if (r.ok) await refreshShop(storeId, "Removed a product"); return r;
 }
 /** The shop sets its own hours. Admin may do it while helping the shop join. */
 export async function saveHours(storeId: number, f: { opens: string; closes: string; off: number[] }): Promise<Result> {
@@ -259,51 +290,49 @@ export async function saveHours(storeId: number, f: { opens: string; closes: str
     if (typeof h === "string") throw new O.UserError(h);
     run("UPDATE stores SET opens=?,closes=?,off_days=? WHERE id=?", h.opens, h.closes, h.off_days, id);
   });
-  if (r.ok) refreshShop(); return r;
+  if (r.ok) await refreshShop(storeId, "Changed the opening hours"); return r;
 }
 /** The shop fills in its own details while it sets up. After approval only Admin changes them. */
 export async function saveShopDetails(storeId: number, f: { name: string; owner: string; phone: string; address: string }): Promise<Result> {
   const name = str(f.name, 80), owner = str(f.owner, 60), phone = cleanPhone(f.phone), address = str(f.address, 200);
   const r = await guard(async () => {
-    const id = await shopFor(storeId);
-    if (await staff("store") && get<{ listed: number }>("SELECT listed FROM stores WHERE id=?", id)!.listed) throw new O.UserError("Your shop is approved. Ask your Corner Manager to change these.");
+    const id = await shopFor(storeId), team = await member();
+    if (!team?.can("shops") && get<{ listed: number }>("SELECT listed FROM stores WHERE id=?", id)!.listed) throw new O.UserError("Your shop is approved. Ask your Corner Manager to change these.");
     if (name.length < 2 || owner.length < 2) throw new O.UserError("Please enter your shop name and your name.");
     if (!phoneOk(phone) && !(isDemoShop(id) && /^0{6}\d{4}$/.test(phone))) throw new O.UserError("Please enter a valid 10-digit mobile number.");
     if (address.length < 5) throw new O.UserError("Please enter your shop number and street.");
     run("UPDATE stores SET name=?,owner=?,phone=?,address=? WHERE id=?", name, owner, phone, address, id);
   });
-  if (r.ok) { refreshShop(); revalidatePath("/admin/growth"); } return r;
+  if (r.ok) await refreshShop(storeId, "Changed the shop details"); return r;
 }
 /** The shop's last step, after it is set up and its first fee is recorded. */
-export async function sendRequest(): Promise<Result> {
-  const s = await needStaff("store"), r = await guard(() => sendForApproval(s.ref_id));
-  if (r.ok) { refreshShop(); revalidatePath("/admin", "layout"); } return r;
+export async function sendRequest(storeId: number): Promise<Result> {
+  const r = await guard(async () => sendForApproval(await shopFor(storeId)));
+  if (r.ok) { run("UPDATE leads SET status='joined',next_at=NULL WHERE store_id=?", Number(storeId)); await refreshShop(storeId, "Sent the request for approval"); } return r;
 }
 /** Shoppers see a shop only after Admin approves it here. */
 export async function approveShop(storeId: number): Promise<Result> {
-  await needStaff("admin");
-  const id = Number(storeId), r = await guard(() => approve(id)), live = !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND c.status='live'", id);
-  if (r.ok) { after(() => tellStore(id, { title: "Your shop is approved", body: live ? "Shoppers in your Corner can see it now." : "It opens to shoppers when your Corner opens.", url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
+  const id = Number(storeId), r = await teamDo("approve", ["store", id], "Approved {}", () => approve(id)), live = !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND c.status='live'", id);
+  if (r.ok) { after(() => tellStore(id, { title: "Your shop is approved", body: live ? "Shoppers in your Corner can see it now." : "It opens to shoppers when your Corner opens.", url: "/store" })); await refreshShop(); }
   return r;
 }
 /** Sends a request back, or hides a shop. Orders already placed finish as usual. */
-export async function returnShop(storeId: number, note: string): Promise<Result> {
-  await needStaff("admin");
-  const id = Number(storeId), why = str(note, 300), r = await guard(() => sendBack(id, why));
-  if (r.ok) { after(() => tellStore(id, { title: "Your shop needs a change", body: why, url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
+export async function returnShop(storeId: number, text: string): Promise<Result> {
+  const id = Number(storeId), why = str(text, 300), r = await teamDo("approve", ["store", id], `Sent back or hid {}: ${why}`, () => sendBack(id, why));
+  if (r.ok) { after(() => tellStore(id, { title: "Your shop needs a change", body: why, url: "/store" })); await refreshShop(); }
   return r;
 }
 /** The shop sets where its money goes. Admin may do it while helping the shop join. */
 export async function savePayTo(storeId: number, f: M.PayToInput): Promise<Result> {
-  const r = await guard(async () => M.setPayTo(await shopFor(storeId), f));
-  if (r.ok) { refreshShop(); revalidatePath("/admin/money"); } return r;
+  const r = await guard(async () => M.setPayTo(await shopFor(storeId, editsPayTo), f));
+  if (r.ok) await refreshShop(storeId, "Changed where the shop's money goes"); return r;
 }
 /** Lists ticked items from the ready-made catalogue in a shop. */
 export async function listFromCatalogue(storeId: number, picks: Picked[]): Promise<{ ok: true; added: number } | { ok: false; error: string }> {
   let added = 0;
   const r = await guard(async () => { const id = await shopFor(storeId); added = listReady(id, picks); });
   if (!r.ok) return r;
-  refreshShop(); return { ok: true, added };
+  await refreshShop(storeId, `Listed ${added} products from the catalogue`); return { ok: true, added };
 }
 export async function setPaused(paused: boolean) {
   const s = await needStaff("store");
@@ -332,42 +361,44 @@ export async function runnerDeliver(orderId: number, otp: string, how = "", ref 
   revalidatePath("/runner", "layout"); return r;
 }
 export async function adminCancel(orderId: number) {
-  await needStaff("admin");
-  const r = await moved(Number(orderId), () => O.cancelByAdmin(Number(orderId))); revalidatePath("/admin"); return r;
+  const r = await teamDo("orders", ["order", orderId], "Cancelled order {}", () => O.cancelByAdmin(Number(orderId)));
+  if (r.ok) after(() => tellProgress(Number(orderId)));
+  return r;
 }
 export async function adminResetCode(orderId: number) {
-  await needStaff("admin"); run("UPDATE orders SET otp_tries=0 WHERE id=?", Number(orderId)); revalidatePath("/admin");
+  return teamDo("orders", ["order", orderId], "Unlocked the delivery code of {}", () => run("UPDATE orders SET otp_tries=0 WHERE id=?", Number(orderId)));
 }
 export async function setApplication(id: number, status: "called" | "approved" | "declined") {
-  await needStaff("admin");
+  await needTeam("corners");
   if (["called", "approved", "declined"].includes(status)) run("UPDATE applications SET status=? WHERE id=?", status, Number(id));
   revalidatePath("/admin/growth");
 }
 
 /* ---------- opening new shops, Runners and Corners ---------- */
 type Opened = { ok: true; username: string; passcode: string } | { ok: false; error: string };
-const newPasscode = () => Array.from({ length: 10 }, () => "abcdefghjkmnpqrstuvwxyz23456789"[randomInt(31)]).join("");
 export async function resetPasscode(staffId: number): Promise<Opened> {
-  await needStaff("admin");
-  const s = get<{ username: string }>("SELECT username FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
-  if (!s) return { ok: false, error: "Account not found." };
+  const me = await needTeam(), s = get<{ username: string; role: string; ref_id: number }>("SELECT username,role,ref_id FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
+  const at = s && get<ShopRow>(s.role === "store" ? "SELECT corner_id,created_by,listed FROM stores WHERE id=?" : "SELECT corner_id,NULL created_by,1 listed FROM runners WHERE id=?", s.ref_id);
+  // The person who set a shop up may give it a new passcode too, in case the shopkeeper loses it.
+  if (!s || !at || !reaches(me, at.corner_id) || !(me.can("logins") || (me.can("onboard") && at.created_by === me.id))) return { ok: false, error: "Account not found, or not in your Corners." };
   const passcode = newPasscode(), pass = hashPass(passcode);
   tx(() => { run("UPDATE staff SET pass=? WHERE id=?", pass, Number(staffId)); run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); run("DELETE FROM devices WHERE staff_id=?", Number(staffId)); run("DELETE FROM attempts WHERE key=?", "login:" + s.username); });
+  note(me, `Gave ${s.username} a new passcode`, { corner: at.corner_id, store: s.role === "store" ? s.ref_id : null });
   return { ok: true, username: s.username, passcode };
 }
 export async function addRunner(cornerId: number, name: string): Promise<Opened> {
-  await needStaff("admin");
-  const n = str(name, 60), passcode = newPasscode(), pass = hashPass(passcode);
-  if (n.length < 2 || !get("SELECT 1 x FROM corners WHERE id=?", Number(cornerId))) return { ok: false, error: "Enter the Runner's name." };
+  const me = await needTeam("corners"), n = str(name, 60), passcode = newPasscode(), pass = hashPass(passcode);
+  if (n.length < 2 || !reaches(me, Number(cornerId)) || !get("SELECT 1 x FROM corners WHERE id=?", Number(cornerId))) return { ok: false, error: "Enter the Runner's name." };
   const username = freeName("runner-" + n);
   tx(() => {
     const id = Number(run("INSERT INTO runners(corner_id,name) VALUES(?,?)", Number(cornerId), n).lastInsertRowid);
     run("INSERT INTO staff(role,ref_id,username,pass) VALUES('runner',?,?,?)", id, username, pass);
   });
-  revalidatePath("/admin/growth"); return { ok: true, username, passcode };
+  note(me, `Added Runner ${n}`, { corner: Number(cornerId) }); revalidatePath("/admin", "layout"); return { ok: true, username, passcode };
 }
 export async function addCorner(f: { name: string; city: string; pin: string; lat: number; lng: number }): Promise<Result> {
-  await needStaff("admin");
+  const me = await needTeam("corners");
+  if (me.corners) return { ok: false, error: "Only someone who works in every Corner can plan a new one." };
   const name = str(f.name, 40), city = str(f.city, 40), pin = str(f.pin, 6), lat = Number(f.lat), lng = Number(f.lng);
   if (name.length < 2 || city.length < 2) return { ok: false, error: "Enter the area and city." };
   if (!/^[1-9]\d{5}$/.test(pin)) return { ok: false, error: "Enter a 6-digit pin code." };
@@ -379,12 +410,11 @@ export async function addCorner(f: { name: string; city: string; pin: string; la
   tx(() => {
     run("INSERT INTO corners(slug,name,city,pins,aliases,lat,lng,radius_m,status) VALUES(?,?,?,?,?,?,?,1000,'soon')", slug, name + " Corner", city, JSON.stringify([pin]), alias, lat, lng);
   });
-  revalidatePath("/admin/growth"); return { ok: true };
+  note(me, `Planned ${name} Corner`); revalidatePath("/admin", "layout"); return { ok: true };
 }
 export async function setCornerLive(id: number): Promise<Result> {
-  await needStaff("admin");
-  const r = await guard(() => openCorner(Number(id)));
-  if (r.ok) { revalidatePath("/admin", "layout"); revalidatePath("/store", "layout"); } return r;
+  const r = await teamDo("corners", ["corner", id], "Opened {} to shoppers", () => openCorner(Number(id)));
+  if (r.ok) revalidatePath("/store", "layout"); return r;
 }
 
 /* ---------- map points, phones and accounts ---------- */
@@ -396,14 +426,13 @@ export async function setStoreSpot(storeId: number, lat: number, lng: number): P
     if (metres(p, c) > TOO_FAR) throw new O.UserError(`That point is far from ${c.name}. Stand in your shop and try again.`);
     run("UPDATE stores SET lat=?,lng=? WHERE id=?", p.lat, p.lng, id);
   });
-  if (r.ok) refreshShop(); return r;
+  if (r.ok) await refreshShop(storeId, "Set the shop's location"); return r;
 }
 export async function setCornerSpot(id: number, lat: number, lng: number, radius: number): Promise<Result> {
-  await needStaff("admin");
   const p = spot(lat, lng), m = Math.round(Number(radius));
   if (!p) return { ok: false, error: "That point is not in India." };
   if (!(m >= 300 && m <= 5000)) return { ok: false, error: "Choose a size between 300 m and 5 km." };
-  run("UPDATE corners SET lat=?,lng=?,radius_m=? WHERE id=?", p.lat, p.lng, m, Number(id)); revalidatePath("/admin", "layout"); return { ok: true };
+  return teamDo("corners", ["corner", id], "Changed the centre or size of {}", () => run("UPDATE corners SET lat=?,lng=?,radius_m=? WHERE id=?", p.lat, p.lng, m, Number(id)));
 }
 /** From the Runner's open page. Says whether to keep sending. */
 export async function runnerHere(lat: number, lng: number): Promise<boolean> { const s = await staff("runner"); return !!s && saveSpot(s.ref_id, lat, lng); }
@@ -428,19 +457,25 @@ export async function deleteMe(): Promise<Result> {
 }
 
 /* ---------- money ---------- */
-const money = async (fn: () => unknown): Promise<Result> => { await needStaff("admin"); const r = await guard(fn); revalidatePath("/admin", "layout"); return r; };
+const office = (me: Me) => ({ id: me.id, office: me.can("money") });
 export async function paidStore(storeId: number, expected: number, method: string, ref: string) {
-  const r = await money(() => M.payStore(Number(storeId), Number(expected), str(method, 10), str(ref, 60)));
+  const r = await teamDo("money", ["store", storeId], `Paid ₹${Number(expected)} to {}`, () => M.payStore(Number(storeId), Number(expected), str(method, 10), str(ref, 60)));
   if (r.ok) { revalidatePath("/store/earnings"); after(() => tellStore(Number(storeId), { title: "Payment sent", body: `₹${Number(expected).toLocaleString("en-IN")} for your delivered orders.`, url: "/store/earnings" })); }
   return r;
 }
-export async function undoPayout(id: number) { return money(() => M.voidPayout(Number(id))); }
-export async function receiveCash(runnerId: number, amount: number) { return money(() => M.takeCash(Number(runnerId), Number(amount))); }
-export async function undoHandover(id: number) { return money(() => M.voidHandover(Number(id))); }
-export async function recordStoreFee(storeId: number, method: string, ref: string) { return money(() => M.recordFee(Number(storeId), str(method, 10), str(ref, 60))); }
-export async function cancelStoreFee(id: number) { return money(() => M.voidFee(Number(id))); }
-export async function upiSeen(orderId: number) { return money(() => run("UPDATE orders SET matched_at=? WHERE id=? AND paid_how='upi'", Date.now(), Number(orderId))); }
-export async function refundSent(orderId: number) { return money(() => run("UPDATE orders SET refunded_at=? WHERE id=? AND refund_due>0", Date.now(), Number(orderId))); }
+export async function undoPayout(id: number) { return teamDo("undo", ["payout", id], "Undid the payment of {}", () => M.voidPayout(Number(id))); }
+export async function receiveCash(runnerId: number, amount: number) { return teamDo("money", ["runner", runnerId], `Took ₹${Number(amount)} cash from {}`, () => M.takeCash(Number(runnerId), Number(amount))); }
+export async function undoHandover(id: number) { return teamDo("undo", ["handover", id], "Undid cash of {}", () => M.voidHandover(Number(id))); }
+export async function recordStoreFee(storeId: number, method: string, ref: string) {
+  const me = await needTeam("fees", "onboard"), s = get<ShopRow>("SELECT corner_id,created_by,listed FROM stores WHERE id=?", Number(storeId));
+  if (!s || !takesFee(me, s)) return { ok: false, error: "Your login can't record this shop's fee." } as Result;
+  const r = await guard(() => M.recordFee(Number(storeId), str(method, 10), str(ref, 60), Date.now(), office(me)));
+  if (r.ok) await refreshShop(storeId, `Recorded ₹${RULES.storeFee} shop fee, ${str(method, 10)}`);
+  return r;
+}
+export async function cancelStoreFee(id: number) { return teamDo("undo", ["fee", id], "Cancelled the receipt of {}", () => M.voidFee(Number(id))); }
+export async function upiSeen(orderId: number) { return teamDo("money", ["order", orderId], "Checked the UPI payment of {}", () => run("UPDATE orders SET matched_at=? WHERE id=? AND paid_how='upi'", Date.now(), Number(orderId))); }
+export async function refundSent(orderId: number) { return teamDo("money", ["order", orderId], "Refunded order {}", () => run("UPDATE orders SET refunded_at=? WHERE id=? AND refund_due>0", Date.now(), Number(orderId))); }
 
 export type PayStart = { ok: true; key: string; order: string; paise: number } | { ok: false; error: string };
 const payable = async (code: string) => get<Order>("SELECT * FROM orders WHERE code=? AND customer=?", str(code, 20), (await shopper()) ?? "");
@@ -496,24 +531,97 @@ export async function updateSettings(f: Partial<Settings>): Promise<Result> {
   if (s.upi && s.payee.length < 3) return { ok: false, error: "Enter the name people see when they pay." };
   if (s.phone && !phoneOk(s.phone)) return { ok: false, error: "Enter a valid 10-digit support number." };
   if (s.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email)) return { ok: false, error: "Enter a valid support email." };
-  saveSettings(s); revalidatePath("/", "layout"); return { ok: true };
+  saveSettings(s); note((await member())!, "Changed the business details"); revalidatePath("/", "layout"); return { ok: true };
 }
 export async function setLogin(staffId: number, off: boolean): Promise<Result> {
-  await needStaff("admin");
   const s = get<{ role: string; ref_id: number }>("SELECT role,ref_id FROM staff WHERE id=? AND role<>'admin'", Number(staffId));
   if (!s) return { ok: false, error: "Login not found." };
-  tx(() => {
+  return teamDo("logins", ["login", staffId], `Switched ${off ? "off" : "on"} the login of {}`, () => tx(() => {
     run("UPDATE staff SET off=? WHERE id=?", off ? 1 : 0, Number(staffId));
     if (off) { run("DELETE FROM sessions WHERE staff_id=?", Number(staffId)); run("DELETE FROM devices WHERE staff_id=?", Number(staffId)); if (s.role === "store") run("UPDATE stores SET paused=1 WHERE id=?", s.ref_id); }
-  });
-  revalidatePath("/admin", "layout"); return { ok: true };
+  }));
 }
 export async function changeMyPasscode(now: string, next: string): Promise<Result> {
-  const me = await needStaff("admin"), key = "pass:" + me.id;
+  const me = await anyStaff(); if (!me) redirect("/login");
+  const key = "pass:" + me.id, least = me.role !== "admin" ? 8 : me.job ? 10 : 12;
   if (get<{ n: number }>("SELECT count(*) n FROM attempts WHERE key=? AND at>?", key, Date.now() - 9e5)!.n >= 6) return { ok: false, error: "Too many tries. Wait 15 minutes." };
   if (!checkPass(str(now, 100), get<{ pass: string }>("SELECT pass FROM staff WHERE id=?", me.id)!.pass)) { run("INSERT INTO attempts VALUES(?,?)", key, Date.now()); return { ok: false, error: "Your current passcode is not right." }; }
   const p = str(next, 100);
-  if (p.length < 12) return { ok: false, error: "Use at least 12 characters." };
-  tx(() => { run("UPDATE staff SET pass=? WHERE id=?", hashPass(p), me.id); run("DELETE FROM sessions WHERE staff_id=?", me.id); });
+  if (p.length < least) return { ok: false, error: `Use at least ${least} characters.` };
+  if (p === str(now, 100) || p.toLowerCase().includes(me.username)) return { ok: false, error: "Choose a new passcode that doesn't contain your username." };
+  tx(() => { run("UPDATE staff SET pass=?,must_change=0 WHERE id=?", hashPass(p), me.id); run("DELETE FROM sessions WHERE staff_id=?", me.id); });
   await startSession(me.id); return { ok: true };
+}
+
+/* ---------- the team ---------- */
+type Made = { ok: true; logins: Login[] } | { ok: false; error: string };
+async function ownerMakes(what: (l: Login[]) => string, fn: () => Login[]): Promise<Made> {
+  await needStaff("admin"); let logins: Login[] = [];
+  const r = await guard(() => { logins = fn(); });
+  if (!r.ok) return r;
+  note((await member())!, what(logins)); revalidatePath("/admin", "layout"); return { ok: true, logins };
+}
+/** Passcodes come back once, for the download. Only their hashes are kept. */
+export async function makeStarterTeam() { return ownerMakes((l) => `Made ${l.length} team logins`, starterTeam); }
+export async function makeMember(f: MemberInput) { return ownerMakes(([l]) => `Made a login for ${l.name}, ${l.job}`, () => [addMember(f)]); }
+export async function newMemberPasscode(id: number) { return ownerMakes(([l]) => `Gave ${l.name} a new passcode`, () => [freshPasscode(Number(id))]); }
+export async function saveMember(id: number, f: MemberInput): Promise<Result> { return ownerMakes(() => `Changed what ${str(f?.name, 60)} can do`, () => { editMember(Number(id), f); return []; }).then((r) => (r.ok ? { ok: true } : r)); }
+export async function setMember(id: number, off: boolean): Promise<Result> {
+  const n = get<{ name: string }>("SELECT name FROM staff WHERE id=?", Number(id))?.name;
+  return ownerMakes(() => `Switched ${off ? "off" : "on"} the login of ${n}`, () => { switchMember(Number(id), !!off); return []; }).then((r) => (r.ok ? { ok: true } : r));
+}
+export async function takeFromTeam(staffId: number, amount: number): Promise<Result> {
+  const me = await needTeam("money");
+  if (me.id === Number(staffId)) return { ok: false, error: "Someone else has to take in your cash." };
+  const r = await guard(() => M.takeTeamCash(Number(staffId), Number(amount), me.name));
+  if (r.ok) note(me, `Took ₹${Number(amount)} cash from ${get<{ name: string }>("SELECT name FROM staff WHERE id=?", Number(staffId))!.name}`);
+  revalidatePath("/admin", "layout"); return r;
+}
+export async function undoTeamCash(id: number): Promise<Result> { const me = await needTeam("undo"), r = await guard(() => M.voidTeamCash(Number(id))); if (r.ok) note(me, "Undid a cash entry from the team"); revalidatePath("/admin", "layout"); return r; }
+export async function feeSeen(id: number) { return teamDo("money", ["fee", id], "Found the payment of {} in the bank", () => run("UPDATE store_fees SET to_check=0 WHERE id=?", Number(id))); }
+
+/* ---------- bringing in shops ---------- */
+const KEYS = CATEGORIES.map((c) => c.key);
+export async function saveLead(f: LeadInput): Promise<Result> {
+  const me = await needTeam("onboard"), r = await guard(() => { addLead(me, f, KEYS); });
+  if (r.ok) note(me, `Added the lead ${str(f.shop, 80)}`, { corner: Number(f.cornerId) || null });
+  revalidatePath("/admin", "layout"); return r;
+}
+export async function logVisit(id: number, status: string, text: string, date: string): Promise<Result> {
+  const me = await needTeam("onboard"), next = /^\d{4}-\d{2}-\d{2}$/.test(str(date, 10)) ? Date.parse(date + "T09:00:00+05:30") : null;
+  const r = await guard(() => visitLead(me, Number(id), str(status, 12), str(text, 300), next)); revalidatePath("/admin", "layout"); return r;
+}
+/** A team member opens an account for a shopkeeper. The passcode is shown once, to hand over. */
+export async function startShop(f: { cornerId: number; shop: string; owner: string; phone: string; cat: string; address: string; leadId?: number }): Promise<Opened & { id?: number }> {
+  const me = await needTeam("onboard"), shop = str(f.shop, 80), owner = str(f.owner, 60), phone = cleanPhone(f.phone), passcode = newPasscode(), corner = Number(f.cornerId);
+  if (shop.length < 2 || owner.length < 2) return { ok: false, error: "Enter the shop's name and the owner's name." };
+  if (!phoneOk(phone)) return { ok: false, error: "Enter a valid 10-digit mobile number." };
+  if (!KEYS.includes(f.cat as (typeof KEYS)[number])) return { ok: false, error: "Choose what they sell." };
+  if (!corner || !reaches(me, corner) || get("SELECT 1 x FROM corners WHERE id=? AND demo=1", corner)) return { ok: false, error: "Choose one of your Corners." };
+  let id = 0;
+  const r = await guard(() => {
+    const login = createShop({ cornerId: corner, shop, owner, phone, cat: f.cat, passcode }, me.id);
+    id = get<{ r: number }>("SELECT ref_id r FROM staff WHERE id=?", login)!.r;
+    run("UPDATE stores SET address=? WHERE id=?", str(f.address, 200) || null, id);
+    run("UPDATE leads SET status='joined',next_at=NULL,store_id=?,updated_at=? WHERE (id=? AND staff_id=?) OR (phone=? AND store_id IS NULL AND phone<>'')", id, Date.now(), Number(f.leadId) || 0, me.id, phone);
+  });
+  if (!r.ok) return r;
+  await refreshShop(id, `Started the shop ${shop}`); return { ok: true, username: phone, passcode, id };
+}
+export async function addNote(storeId: number, body: string): Promise<Result> {
+  const me = await needTeam(), s = get<ShopRow>("SELECT corner_id,created_by,listed FROM stores WHERE id=?", Number(storeId)), text = str(body, 500);
+  if (!s || !opensShop(me, s)) return { ok: false, error: "Shop not found." };
+  if (text.length < 2) return { ok: false, error: "Write a note first." };
+  run("INSERT INTO notes(store_id,who,body,at) VALUES(?,?,?,?)", Number(storeId), me.name, text, Date.now()); revalidatePath("/admin", "layout"); return { ok: true };
+}
+/** Gives a shop to another person to look after, for example when someone leaves. */
+export async function giveShop(storeId: number, staffId: number): Promise<Result> {
+  const to = get<{ name: string }>("SELECT name FROM staff WHERE id=? AND job IS NOT NULL AND off=0", Number(staffId));
+  if (!to) return { ok: false, error: "Choose a team member." };
+  return teamDo("approve", ["store", storeId], `{} is now looked after by ${to.name}`, () => { run("UPDATE stores SET created_by=? WHERE id=?", Number(staffId), Number(storeId)); run("UPDATE leads SET staff_id=? WHERE store_id=?", Number(staffId), Number(storeId)); });
+}
+export async function giveLead(id: number, staffId: number): Promise<Result> {
+  const me = await needTeam("shops"), l = get<{ corner_id: number | null; shop: string }>("SELECT corner_id,shop FROM leads WHERE id=?", Number(id)), to = get<{ name: string }>("SELECT name FROM staff WHERE id=? AND job IS NOT NULL AND off=0", Number(staffId));
+  if (!l || !to || !me.can("onboard") || !me.inCorner(l.corner_id)) return { ok: false, error: "Choose a lead and a team member." };
+  run("UPDATE leads SET staff_id=? WHERE id=?", Number(staffId), Number(id)); note(me, `Gave the lead ${l.shop} to ${to.name}`, { corner: l.corner_id }); revalidatePath("/admin", "layout"); return { ok: true };
 }

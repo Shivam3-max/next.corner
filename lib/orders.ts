@@ -99,7 +99,7 @@ export function storeStep(partId: number, storeId: number, to: "accepted" | "rea
     const p = openPart(partId, storeId);
     const allowed = to === "accepted" ? p.status === "new" : to === "ready" ? p.status === "accepted" : p.status === "new" || p.status === "accepted";
     if (!allowed) fail("This order has already moved on. Refresh to see it.");
-    run("UPDATE order_stores SET status=? WHERE id=?", to, partId);
+    run(`UPDATE order_stores SET status=?${to === "rejected" ? "" : `,${to}_at=${Date.now()}`} WHERE id=?`, to, partId);
     settle(p.order_id);
   });
 }
@@ -125,7 +125,7 @@ export function pickUp(partId: number, runnerId: number) {
     if (!p) return fail("Pickup not found.");
     if (p.runner_id && p.runner_id !== runnerId) fail("Another Runner has this order.");
     if (p.status !== "ready") fail("The store has not finished packing this yet.");
-    run("UPDATE order_stores SET status='picked' WHERE id=?", partId);
+    run("UPDATE order_stores SET status='picked',picked_at=? WHERE id=?", Date.now(), partId);
     run("UPDATE orders SET runner_id=? WHERE id=?", runnerId, p.order_id);
     settle(p.order_id);
   });
