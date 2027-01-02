@@ -2,6 +2,7 @@ import Icon from "./Icons";
 /** The shop's own photo first, then the catalogue photo, then a plain box until someone adds one. */
 export default function Pic({ p, eager }: { p: { photo?: string | null; art: string }; eager?: boolean }) {
   if (p.photo) return <img className="photo" src={`/photo/${p.photo}`} alt="" loading={eager ? "eager" : "lazy"} decoding="async" />;
+  if (p.art === "print") return <span className="nopic printpic"><Icon n="print" s={30} /></span>;
   if (!p.art || p.art === "box") return <span className="nopic"><Icon n="box" s={34} /></span>;
   return <Shot pic={p.art} eager={eager} />;
 }

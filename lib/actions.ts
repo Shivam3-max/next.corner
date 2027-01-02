@@ -25,7 +25,8 @@ import { anyStaff, cookieOpts, device, editsPayTo, editsShop, ensureShopper, mem
 import { importSheet, type Preview } from "./sheet";
 import { dropProduct, listReady, putProduct, type Pick as Picked } from "./ready";
 import { dropPhoto, savePhoto } from "./photos";
-import type { Corner, Order, Result } from "./types";
+import * as P from "./prints";
+import type { Corner, Order, Product, Result } from "./types";
 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const cleanPhone = (v: unknown) => str(v, 20).replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
@@ -74,8 +75,18 @@ export async function joinWaitlist(area: string, phone: string): Promise<Result>
 /* ---------- shopping ---------- */
 export async function quote(bag: Record<string, number>) {
   const c = await myCorner();
-  return O.priceBag(c?.id ?? -1, bag && typeof bag === "object" ? bag : {});
+  return O.priceBag(c?.id ?? -1, bag && typeof bag === "object" ? bag : {}, await shopper());
 }
+/** Saves how a file should be printed and by whom. The answer is the line for the Bag. */
+export async function choosePrint(id: number, storeId: number, opts: unknown): Promise<{ ok: true; line: Product } | { ok: false; error: string }> {
+  const c = await myCorner(), me = await shopper();
+  if (!c || !me) return { ok: false, error: "This file is no longer here. Please send it again." };
+  let line: Product | undefined;
+  const r = await guard(() => { line = P.setPrint(Number(id), me, c.id, Number(storeId), opts); });
+  return r.ok ? { ok: true, line: line! } : r;
+}
+/** Taking a print out of the Bag deletes its file at once. */
+export async function forgetPrint(id: number): Promise<void> { const me = await shopper(); if (me) P.dropPrint(Number(id), me); }
 export async function requestCode(phone: string, signIn = false): Promise<Result & { known?: boolean }> {
   if (!otpRequired()) return { ok: true, known: true };
   const p = cleanPhone(phone), me = await ensureShopper();
@@ -123,7 +134,7 @@ export async function checkout(f: { bag: Record<string, number>; expected: numbe
 export async function cancelOrder(code: string) {
   const me = await shopper();
   const r = await guard(() => O.cancelByCustomer(str(code, 20), me ?? ""));
-  if (r.ok) { const l = all<{ store_id: number }>("SELECT x.store_id FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE o.code=?", str(code, 20)); after(() => Promise.all(l.map((s) => tellStore(s.store_id, { title: `Order ${str(code, 20)} cancelled`, body: "The shopper cancelled it. Don't pack it.", url: "/store" })))); }
+  if (r.ok) { after(P.sweepPrints); const l = all<{ store_id: number }>("SELECT x.store_id FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE o.code=?", str(code, 20)); after(() => Promise.all(l.map((s) => tellStore(s.store_id, { title: `Order ${str(code, 20)} cancelled`, body: "The shopper cancelled it. Don't pack it.", url: "/store" })))); }
   revalidatePath("/orders", "layout"); return r;
 }
 export async function askStore(storeId: number, body: string): Promise<Result> {
@@ -203,11 +214,12 @@ export async function stepOrder(partId: number, to: "accepted" | "ready" | "reje
   if (!["accepted", "ready", "rejected"].includes(to)) return { ok: false, error: "Unknown step." } as Result;
   const oid = orderOfPart(Number(partId)), r = await moved(oid, () => O.storeStep(Number(partId), s.ref_id, to));
   if (r.ok && to === "ready" && oid) { const n = get<{ name: string; code: string }>("SELECT s.name,o.code FROM stores s,orders o WHERE s.id=? AND o.id=?", s.ref_id, oid)!; after(() => tellRunners(oid, { title: "Bag ready at " + n.name, body: `Order ${n.code} is packed.`, url: "/runner", loud: true })); }
+  if (r.ok && to === "rejected") after(P.sweepPrints);
   revalidatePath("/store"); return r;
 }
 export async function markUnavailable(itemId: number) {
   const s = await needStaff("store");
-  const r = await moved(get<{ order_id: number }>("SELECT x.order_id FROM order_items i JOIN order_stores x ON x.id=i.order_store_id WHERE i.id=?", Number(itemId))?.order_id, () => O.itemUnavailable(Number(itemId), s.ref_id)); revalidatePath("/store"); return r;
+  const r = await moved(get<{ order_id: number }>("SELECT x.order_id FROM order_items i JOIN order_stores x ON x.id=i.order_store_id WHERE i.id=?", Number(itemId))?.order_id, () => O.itemUnavailable(Number(itemId), s.ref_id)); if (r.ok) after(P.sweepPrints); revalidatePath("/store"); return r;
 }
 type ShopRow = { corner_id: number; created_by: number | null; listed: number };
 /** A store may edit only itself. A team member may edit the shops their permissions cover. */
@@ -334,6 +346,20 @@ export async function listFromCatalogue(storeId: number, picks: Picked[]): Promi
   if (!r.ok) return r;
   await refreshShop(storeId, `Listed ${added} products from the catalogue`); return { ok: true, added };
 }
+/* ---------- printing ---------- */
+/** Only Admin decides which shops may print. */
+export async function letPrint(storeId: number, on: boolean): Promise<Result> {
+  return teamDo("approve", ["store", storeId], on ? "Let {} take print orders" : "Stopped print orders at {}", () => { P.setPrintRight(Number(storeId), on === true); revalidatePath("/store", "layout"); });
+}
+export async function savePrintPrices(storeId: number, rates: unknown): Promise<Result> {
+  const r = await guard(async () => P.savePrintRates(await shopFor(storeId), rates));
+  if (r.ok) await refreshShop(storeId, "Changed the printing prices"); return r;
+}
+export async function holdPrinting(storeId: number, off: boolean): Promise<Result> {
+  const r = await guard(async () => P.pausePrinting(await shopFor(storeId), off === true));
+  if (r.ok) await refreshShop(storeId, off ? "Paused printing" : "Started printing again"); return r;
+}
+
 export async function setPaused(paused: boolean) {
   const s = await needStaff("store");
   run("UPDATE stores SET paused=? WHERE id=?", paused ? 1 : 0, s.ref_id); revalidatePath("/store");
@@ -362,7 +388,7 @@ export async function runnerDeliver(orderId: number, otp: string, how = "", ref 
 }
 export async function adminCancel(orderId: number) {
   const r = await teamDo("orders", ["order", orderId], "Cancelled order {}", () => O.cancelByAdmin(Number(orderId)));
-  if (r.ok) after(() => tellProgress(Number(orderId)));
+  if (r.ok) { after(P.sweepPrints); after(() => tellProgress(Number(orderId))); }
   return r;
 }
 export async function adminResetCode(orderId: number) {

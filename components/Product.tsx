@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { Product } from "@/lib/types";
+import { forgetPrint } from "@/lib/actions";
 import { rupees } from "@/lib/config";
 import { useBag, type BagItem } from "./Bag";
 import Icon from "./Icons";
@@ -9,8 +10,10 @@ import Pic from "./Pic";
 import { Sheet } from "./Sheet";
 
 export function AddButton({ p, off, big }: { p: BagItem; off?: string; big?: boolean }) {
-  const { bag, set } = useBag();
+  const { bag, set, setOpen } = useBag();
   const q = bag[p.id]?.qty ?? 0;
+  // A print job is made to order: change how it prints, or take it out. Its copies are part of the job.
+  if (p.id < 0) return <span className="printbtns"><Link className="btn ghost sm" href={`/print?job=${-p.id}`} onClick={() => setOpen(false)}>Change</Link><button className="btn ghost sm" onClick={() => { set(p, 0); forgetPrint(-p.id).catch(() => {}); }}>Remove</button></span>;
   if (off) return <span className="soldout">{off}</span>;
   if (!q) return <button className={"add" + (big ? " big" : "")} onClick={() => set(p, 1)} aria-label={`Add ${p.name}`}>{big ? "Add to Bag" : "Add"}</button>;
   return (

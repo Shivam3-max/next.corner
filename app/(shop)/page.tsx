@@ -7,11 +7,13 @@ import Logo from "@/components/Logo";
 import Policies from "@/components/Policies";
 import { Duo, Scene } from "@/components/Pic";
 import ProductCard from "@/components/Product";
+import Services from "@/components/Services";
 import StoreCard from "@/components/StoreCard";
 import { CATEGORIES } from "@/lib/catalog";
 import { rupees } from "@/lib/config";
 import { boughtBefore, onSale, storesIn } from "@/lib/data";
 import { BANNERS, BRANDS, GROUPS, TABS, blocks, inTab, type Banner, type Block, type Tab } from "@/lib/home";
+import { servicesIn } from "@/lib/offers";
 import { myCorner, shopper } from "@/lib/session";
 import type { Corner, Product } from "@/lib/types";
 
@@ -68,6 +70,7 @@ async function Home({ c, aisle }: { c: Corner; aisle?: string }) {
   const [a, b, d, e] = [posters.slice(0, 8), posters[10], posters[9], posters[14]];
   return (
     <><Hero t={stage} deals={deals} />
+      <Services list={servicesIn(c.id)} />
       <Rail title="Order again" href="/orders" items={again} />
       {veg && <section className="fresh"><Head title="Vegetables, picked for today" href={veg.href} /><Carousel className="row" label="Vegetables">{veg.items.map((p) => <ProductCard key={p.id} p={p} eager />)}</Carousel>{fruit && <><Head title="Fruit for the week" href={fruit.href} /><Carousel className="row" label="Fruit">{fruit.items.map((p) => <ProductCard key={p.id} p={p} />)}</Carousel></>}</section>}
       <Group g={GROUPS[0]} find={find} />

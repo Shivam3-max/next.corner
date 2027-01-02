@@ -54,6 +54,8 @@ CREATE INDEX IF NOT EXISTS visits_lead ON visits(lead_id);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, store_id INTEGER, who TEXT, body TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS cash_ins(id INTEGER PRIMARY KEY, staff_id INTEGER REFERENCES staff(id), amount INTEGER CHECK(amount>0), who TEXT, created_at INTEGER, voided_at INTEGER);
 CREATE TABLE IF NOT EXISTS searches(day INTEGER, corner_id INTEGER, q TEXT, found INTEGER, n INTEGER, PRIMARY KEY(day,corner_id,q));
+CREATE TABLE IF NOT EXISTS print_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, customer TEXT, corner_id INTEGER, store_id INTEGER, file TEXT, name TEXT, pages INTEGER CHECK(pages>0), opts TEXT, order_id INTEGER, created_at INTEGER, gone_at INTEGER);
+CREATE INDEX IF NOT EXISTS print_jobs_customer ON print_jobs(customer);
 CREATE INDEX IF NOT EXISTS orders_made ON orders(created_at);
 `;
 
@@ -122,6 +124,8 @@ function open() {
   // Team members are admin rows with a job. The owner has none. Code asking for plain "admin" gets only the owner.
   for (const c of ["job TEXT", "name TEXT", "phone TEXT", "perms TEXT", "corners TEXT", "target INTEGER", "must_change INTEGER NOT NULL DEFAULT 0", "seen_at INTEGER"]) addColumn(d, "staff", c);
   for (const c of ["created_at INTEGER", "created_by INTEGER"]) addColumn(d, "stores", c);
+  // prints: Admin lets this shop print. prints_off: the shop paused it. print_rates: its prices.
+  for (const c of ["prints INTEGER NOT NULL DEFAULT 0", "prints_off INTEGER NOT NULL DEFAULT 0", "print_rates TEXT"]) addColumn(d, "stores", c);
   for (const c of ["accepted_at INTEGER", "ready_at INTEGER", "picked_at INTEGER"]) addColumn(d, "order_stores", c);
   // held_by: the team member still carrying this cash. to_check: typed in by hand, not yet seen in the bank.
   for (const c of ["held_by INTEGER", "by_staff INTEGER", "to_check INTEGER NOT NULL DEFAULT 0"]) addColumn(d, "store_fees", c);

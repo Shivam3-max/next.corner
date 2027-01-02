@@ -3,6 +3,7 @@ import { all, get, run, tx } from "./db";
 import { RULES } from "./config";
 import { laterOf, slotFor } from "./hours";
 import { metres, reach, spot } from "./geo";
+import { orderPrint, printLines, ticketOf } from "./prints";
 import type { Corner, Order, Part, Item, Product } from "./types";
 
 export class UserError extends Error {}
@@ -14,15 +15,17 @@ export const CLOSED = `(s.listed=0 OR s.paused=1 OR COALESCE((SELECT max(ends) F
 export const PRODUCT_SQL = `SELECT p.id,p.store_id,p.cat,p.sub,p.name,p.unit,p.mrp,p.price,p.art,p.color,p.photo,p.in_stock,p.master_id,
   s.name store_name,s.slug store_slug,s.opens,s.closes,s.off_days,${CLOSED} paused FROM products p JOIN stores s ON s.id=p.store_id`;
 
-export function priceBag(cornerId: number, bag: Record<string, number>) {
-  const ids = Object.keys(bag).map(Number).filter(Number.isInteger).slice(0, 80);
-  if (!ids.length) return { lines: [], subtotal: 0, fee: 0, total: 0, slot: null, later: [] };
-  const rows = all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id IN (${ids.map(() => "?").join(",")})`, cornerId, ...ids);
-  const lines = rows.map((p) => {
+/** Products have positive IDs. A negative one is a print job, which only the person who sent the file can price or order. */
+export function priceBag(cornerId: number, bag: Record<string, number>, customer: string | null = null) {
+  const every = Object.keys(bag).map(Number).filter(Number.isInteger).slice(0, 80), ids = every.filter((i) => i > 0), jobs = every.filter((i) => i < 0 && Number(bag[i]) > 0).map((i) => -i);
+  if (!every.length) return { lines: [], subtotal: 0, fee: 0, total: 0, slot: null, later: [] };
+  const rows = !ids.length ? [] : all<Product>(`${PRODUCT_SQL} WHERE s.corner_id=? AND p.id IN (${ids.map(() => "?").join(",")})`, cornerId, ...ids);
+  const goods = rows.map((p) => {
     const n = Number(bag[p.id]);
     const qty = Number.isInteger(n) ? Math.min(RULES.maxQty, Math.max(0, n)) : 0;
     return { ...p, qty, available: !!p.in_stock && !p.paused };
   }).filter((l) => l.qty > 0);
+  const lines: (Product & { qty: number; available: boolean })[] = [...goods, ...printLines(cornerId, jobs, customer)];
   const subtotal = lines.filter((l) => l.available).reduce((t, l) => t + l.price * l.qty, 0);
   const fee = subtotal ? RULES.deliveryFee : 0;
   // One Bag is one delivery, so it waits until every shop in it is open.
@@ -46,10 +49,11 @@ export function placeOrder(o: NewOrder): string {
     if (corner?.status !== "live") return fail("This Corner is not open for orders yet.");
     const door = spot(o.lat, o.lng);
     if (door && metres(door, corner) > reach(corner.radius_m)) fail(`That point on the map is too far from ${corner.name}. Move it to your door, or remove it.`);
-    const q = priceBag(o.cornerId, o.bag);
+    const q = priceBag(o.cornerId, o.bag, o.customer);
     if (!q.lines.length) fail("Your Bag is empty.");
     const gone = q.lines.find((l) => !l.available);
     if (gone?.paused) fail(`${gone.store_name} just closed. Remove its items to continue.`);
+    if (gone && gone.id < 0) fail("Your print can't be done any more. Remove it, then set it up again.");
     if (gone) fail(`${gone.name} just went out of stock. Remove it to continue.`);
     if (q.subtotal < RULES.minBag) fail(`The minimum Bag is ₹${RULES.minBag}.`);
     if (q.total !== o.expected) fail("A price changed. Please check the new total and order again.");
@@ -64,7 +68,7 @@ export function placeOrder(o: NewOrder): string {
     for (const sid of new Set(q.lines.map((l) => l.store_id))) {
       const mine = q.lines.filter((l) => l.store_id === sid);
       const pid = Number(run("INSERT INTO order_stores(order_id,store_id,status,subtotal) VALUES(?,?,'new',?)", id, sid, mine.reduce((t, l) => t + l.price * l.qty, 0)).lastInsertRowid);
-      for (const l of mine) run("INSERT INTO order_items(order_store_id,product_id,name,unit,art,color,price,qty) VALUES(?,?,?,?,?,?,?,?)", pid, l.id, l.name, l.unit, l.art, l.color, l.price, l.qty);
+      for (const l of mine) { run("INSERT INTO order_items(order_store_id,product_id,name,unit,art,color,price,qty) VALUES(?,?,?,?,?,?,?,?)", pid, l.id, l.name, l.unit, l.art, l.color, l.price, l.qty); if (l.id < 0) orderPrint(-l.id, id); }
     }
     return code;
   });
@@ -173,5 +177,5 @@ export function cancelByAdmin(orderId: number) {
 
 export function partsOf(orderId: number, storeId?: number): Part[] {
   const parts = all<Part>(`SELECT x.*,s.name store_name,s.color store_color FROM order_stores x JOIN stores s ON s.id=x.store_id WHERE x.order_id=? ${storeId ? "AND x.store_id=" + Number(storeId) : ""} ORDER BY x.id`, orderId);
-  return parts.map((p) => ({ ...p, items: all<Item>("SELECT i.*,p.photo FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_store_id=? ORDER BY i.id", p.id) }));
+  return parts.map((p) => ({ ...p, items: all<Item>("SELECT i.*,p.photo FROM order_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.order_store_id=? ORDER BY i.id", p.id).map((i) => (i.product_id < 0 ? { ...i, print: ticketOf(i.product_id, orderId) } : i)) }));
 }

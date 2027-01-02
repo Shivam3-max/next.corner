@@ -3,6 +3,7 @@ import { CATEGORIES, MASTER, type Master } from "./catalog";
 import { get, hashPass, run, tx } from "./db";
 import { recordFee } from "./money";
 import { UserError } from "./orders";
+import type { Rates } from "./print";
 import { listReady } from "./ready";
 import { approve, createShop, openCorner, sendForApproval } from "./shops";
 
@@ -22,6 +23,8 @@ const SHOPS: Record<string, string[]> = {
 const WAITING: [string, string][] = [["bakery", "Cake Corner Trial"], ["electrical", "Lamp Lane Trial"]];
 const HOURS = [[480, 1320], [480, 1320], [540, 1260]];
 
+const DEMO_RATES: Rates = { page: { A4: { bw: 3, colour: 10 }, A3: { bw: 10, colour: 30 }, A5: { bw: 2, colour: 7 }, Legal: { bw: 4, colour: 12 } }, paper: { thick: 2, glossy: 15, card: 8 }, finish: { staple: 0, spiral: 40, laminate: 20 }, both: true };
+
 /** Every product of a category goes to exactly one of its shops. Sizes of one product stay together. */
 export function shares(cat: string, n: number): Master[][] {
   const out: Master[][] = Array.from({ length: n }, () => []), seen = new Map<string, number>();
@@ -37,7 +40,7 @@ const wipe = () => {
   const who = `(SELECT id FROM staff WHERE (role='store' AND ref_id IN ${s}) OR (role='runner' AND ref_id IN ${r}))`;
   for (const q of [`swaps WHERE order_item_id IN (SELECT id FROM order_items WHERE order_store_id IN ${x})`, `order_items WHERE order_store_id IN ${x}`, `order_stores WHERE order_id IN ${o}`, `orders WHERE corner_id IN ${c}`,
     `payouts WHERE store_id IN ${s}`, `handovers WHERE runner_id IN ${r}`, `runner_spots WHERE runner_id IN ${r}`, `trackers WHERE runner_id IN ${r}`, `questions WHERE store_id IN ${s}`, `store_fees WHERE store_id IN ${s}`, `fee_orders WHERE store_id IN ${s}`,
-    `pay_to WHERE store_id IN ${s}`, `notes WHERE store_id IN ${s}`, `activity WHERE corner_id IN ${c}`, `leads WHERE corner_id IN ${c}`, `searches WHERE corner_id IN ${c}`, `products WHERE store_id IN ${s}`, `devices WHERE staff_id IN ${who}`, `staff WHERE id IN ${who}`, `runners WHERE corner_id IN ${c}`, `stores WHERE corner_id IN ${c}`, `applications WHERE corner_id IN ${c}`, "corners WHERE demo=1"]) run("DELETE FROM " + q);
+    `print_jobs WHERE corner_id IN ${c}`, `pay_to WHERE store_id IN ${s}`, `notes WHERE store_id IN ${s}`, `activity WHERE corner_id IN ${c}`, `leads WHERE corner_id IN ${c}`, `searches WHERE corner_id IN ${c}`, `products WHERE store_id IN ${s}`, `devices WHERE staff_id IN ${who}`, `staff WHERE id IN ${who}`, `runners WHERE corner_id IN ${c}`, `stores WHERE corner_id IN ${c}`, `applications WHERE corner_id IN ${c}`, "corners WHERE demo=1"]) run("DELETE FROM " + q);
 };
 export const removeDemo = () => tx(() => { wipe(); mark("removed"); });
 
@@ -65,9 +68,14 @@ export function makeDemo() {
   for (const c of CATEGORIES) { const names = SHOPS[c.key], parts = shares(c.key, names.length); names.forEach((name, i) => shop(c.key, name, parts[i], true)); }
   for (const [cat, name] of WAITING) shop(cat, name, shares(cat, 1)[0].slice(0, 6), false);
   run("INSERT INTO staff(role,ref_id,username,pass) VALUES('runner',?,'demo-runner',?)", runner, hashPass(secret()));
-  openCorner(corner); mark("ready");
+  openCorner(corner); demoPrinting(); mark("ready");
+}
+/** One demo shop prints, so the service can be shown. Done once, so switching it off in Admin stays. */
+function demoPrinting() {
+  const id = get<{ id: number }>("SELECT s.id FROM stores s JOIN corners c ON c.id=s.corner_id WHERE c.demo=1 AND s.name='Paper Trail' AND s.print_rates IS NULL")?.id;
+  if (id) run("UPDATE stores SET prints=1,print_rates=? WHERE id=?", JSON.stringify(DEMO_RATES), id);
 }
 /** Once per server database. If Admin removes the demo it stays removed. */
-export function firstDemo() { if (!get("SELECT 1 x FROM settings WHERE key='demo' AND value IN('ready','removed')")) makeDemo(); }
+export function firstDemo() { if (!get("SELECT 1 x FROM settings WHERE key='demo' AND value IN('ready','removed')")) makeDemo(); else demoPrinting(); }
 export const hasDemo = () => !!get("SELECT 1 x FROM corners WHERE demo=1");
 export const isDemoShop = (storeId: number) => !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND c.demo=1", storeId);

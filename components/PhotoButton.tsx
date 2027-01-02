@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Result } from "@/lib/types";
 /** Phone photos are often 5 to 10 MB. Shrinking them first keeps uploads quick on mobile data. */
-export async function shrink(f: File): Promise<Blob> {
+export async function shrink(f: File, most = 1600): Promise<Blob> {
   try {
-    const b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 1600 / Math.max(b.width, b.height));
+    const b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, most / Math.max(b.width, b.height));
     const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
     const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
     return (await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.88))) ?? f;

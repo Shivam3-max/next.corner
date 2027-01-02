@@ -22,6 +22,7 @@ Demo passcodes are in `.env.example`. In production you must set your own before
 - Outside services: `lib/services.ts`. MSG91, WhatsApp, Razorpay and Google Maps calls are written but untested against real accounts.
 - Google Maps, pin codes and the two phone apps (`mobile/`): [APPS-AND-MAPS.md](APPS-AND-MAPS.md). Place search: `lib/pins.ts`. Live Runner position: `lib/track.ts`. Phone alerts: `lib/push.ts`. How pages talk to the apps: `lib/bridge.ts`.
 - Order rules: `lib/orders.ts`
+- Services (work a shop does, next to what it sells): `lib/offers.ts`. Printing is the first. Options and prices: `lib/print.ts`. Files: `lib/prints.ts`, kept in `data/prints`, private, deleted on their own and left out of backups. Admin switches printing on for a shop at `/admin/stores/<id>`; the shop sets its prices at `/store/print`.
 - Demo shops and categories: `lib/catalog.ts`
 - Ready-made catalogue (609 products with photos): `lib/master.json`, photos in `public/pics`. Admins see it at `/admin/catalogue`; a shop ticks what it sells under Products, "Choose products".
 - Home page banners, aisle tabs and brand blocks: `lib/home.ts`

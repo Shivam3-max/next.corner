@@ -17,7 +17,7 @@ import Logo from "./Logo";
 import { Sheet, useDialog } from "./Sheet";
 import { ThemeQuick } from "./Theme";
 
-const HINTS = ["milk", "onions", "chips", "phone charger", "pain balm", "ice cream", "notebook", "shampoo"];
+const HINTS = ["milk", "onions", "chips", "phone charger", "pain balm", "ice cream", "notebook", "printouts"];
 type Heard = { results: { [i: number]: { [j: number]: { transcript: string } } } };
 type Listener = { lang: string; onresult: (e: Heard) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void };
 
@@ -85,13 +85,13 @@ function BagDrawer({ close, slot }: { close: () => void; slot: string }) {
   );
 }
 
-function TabStrip({ tab, aisles }: { tab: string; aisles: string[] }) {
+function TabStrip({ tab, aisles, prints }: { tab: string; aisles: string[]; prints: boolean }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { const e = ref.current, a = e?.querySelector<HTMLElement>(".on"); if (e && a) e.scrollTo({ left: a.offsetLeft - e.clientWidth / 2 + a.offsetWidth / 2, behavior: "smooth" }); }, [tab]);
-  return <nav className="strip" aria-label="Aisles" ref={ref}><div className="wrap">{TABS.filter((t) => aisles.includes(t.key) || t.key === tab).map((t) => <Link key={t.key} href={t.key === "all" ? "/" : "/?aisle=" + t.key} className={t.key === tab ? "on" : ""} aria-current={t.key === tab ? "page" : undefined}><Icon n={t.icon} s={23} />{t.label}</Link>)}</div></nav>;
+  return <nav className="strip" aria-label="Aisles" ref={ref}><div className="wrap">{TABS.filter((t) => aisles.includes(t.key) || t.key === tab).map((t) => <Link key={t.key} href={t.key === "all" ? "/" : "/?aisle=" + t.key} className={t.key === tab ? "on" : ""} aria-current={t.key === tab ? "page" : undefined}><Icon n={t.icon} s={23} />{t.label}</Link>)}{prints && <Link href="/print"><Icon n="print" s={23} />Print</Link>}</div></nav>;
 }
 
-function Header({ corner, slot, live, aisles, openLoc }: { corner: string; slot: string; live: boolean; aisles: string[]; openLoc: () => void }) {
+function Header({ corner, slot, live, aisles, prints, openLoc }: { corner: string; slot: string; live: boolean; aisles: string[]; prints: boolean; openLoc: () => void }) {
   const { count, subtotal, setOpen } = useBag(), path = usePathname(), sp = useSearchParams();
   const home = path === "/", tab = TABS.find((t) => t.key === sp.get("aisle")) ?? TABS[0];
   const on = (h: string) => (path.startsWith(h) ? "on" : "");
@@ -102,7 +102,7 @@ function Header({ corner, slot, live, aisles, openLoc }: { corner: string; slot:
     <nav className="topnav"><Link href="/stores" className={on("/stores")}><Icon n="store" />Stores</Link><Link href="/orders" className={on("/orders")}><Icon n="receipt" />Orders</Link></nav>
     <ThemeQuick /><Link className="round" href="/account" aria-label="Your account"><Icon n="user" /></Link>
     <button className={"bagbtn" + (count ? " full" : "")} onClick={() => setOpen(true)}><Icon n="bag" />{count ? <span>{count} {count === 1 ? "item" : "items"}<b>{rupees(subtotal)}</b></span> : "Bag"}</button>
-  </div>{home && <TabStrip tab={tab.key} aisles={aisles} />}</header>;
+  </div>{home && <TabStrip tab={tab.key} aisles={aisles} prints={prints} />}</header>;
 }
 
 function ToTop() {
@@ -111,14 +111,14 @@ function ToTop() {
   return on ? <button className="totop" onClick={() => scrollTo({ top: 0, behavior: "smooth" })}><Icon n="up" s={17} />Back to top</button> : null;
 }
 
-export default function Shell({ corner, slot, live, demo, aisles, children }: { corner: string; slot: string; live: boolean; demo: boolean; aisles: string[]; children: React.ReactNode }) {
+export default function Shell({ corner, slot, live, demo, aisles, prints, children }: { corner: string; slot: string; live: boolean; demo: boolean; aisles: string[]; prints: boolean; children: React.ReactNode }) {
   const { bag, count, subtotal, open, setOpen, storeCount } = useBag();
   const [loc, setLoc] = useState(false), path = usePathname();
   const on = (h: string) => (h === "/" ? path === "/" : path.startsWith(h)) ? "on" : "", quiet = path === "/checkout";
   return (
     <>
       {demo && <p className="demostrip">Demo. Nothing is charged or delivered.</p>}
-      <Suspense fallback={<header className="top"><div className="wrap topin" /></header>}><Header corner={corner} slot={slot} live={live} aisles={aisles} openLoc={() => setLoc(true)} /></Suspense>
+      <Suspense fallback={<header className="top"><div className="wrap topin" /></header>}><Header corner={corner} slot={slot} live={live} aisles={aisles} prints={prints} openLoc={() => setLoc(true)} /></Suspense>
       <main className="wrap page">{children}</main>
       <footer className="foot"><div className="wrap"><Logo /><p>Your corner shops, in minutes.</p><nav><Link href="/partner">Bring your shop online</Link><Link href="/stores">Stores in your Corner</Link><Policies /><Link href="/credits">Credits</Link><Link href="/login" className="staffin">Staff sign in</Link></nav></div></footer>
       <ToTop />

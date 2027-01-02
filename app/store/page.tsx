@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Act from "@/components/Act";
 import Alarm from "@/components/Alarm";
+import PrintLine from "@/components/PrintLine";
 import Refresh from "@/components/Refresh";
 import { markUnavailable, setPaused, stepOrder } from "@/lib/actions";
 import { LIVE_SLOT, RULES, rupees } from "@/lib/config";
@@ -24,7 +25,7 @@ export default async function Page() {
   const orders = rows.map((r) => ({ ...r, part: partsOf(r.order_id, s.ref_id)[0] })), fresh = orders.filter((o) => o.part.status === "new").length;
   const card = (o: (typeof orders)[number]) => { const late = o.part.status === "new" && o.slot === LIVE_SLOT && Date.now() - o.created_at > RULES.lateAcceptMs; return (
     <article className={"card job " + o.part.status} key={o.id}><div className="shead"><h2>{o.code} · {o.name.split(" ")[0]}</h2><span className={"pill " + (late ? "cancelled" : o.part.status)}>{late ? "Waiting too long" : PART[o.part.status]}</span></div>
-      {o.part.items.map((i) => <div className={"jobline" + (i.ok ? "" : " gone")} key={i.id}><b className="qty">{i.qty}</b><span className="grow">{i.name}<small>{i.unit}{i.ok ? "" : " · marked out of stock"}</small></span>{i.ok === 1 && o.part.status !== "ready" && <Act kind="ghost sm" confirm="Out of stock?" run={markUnavailable.bind(null, i.id)}>Not available</Act>}</div>)}
+      {o.part.items.map((i) => <div className={"jobline" + (i.ok ? "" : " gone")} key={i.id}><b className="qty">{i.qty}</b><span className="grow">{i.name}<small className={i.print ? "spec" : ""}>{i.unit}{i.ok ? "" : i.print ? " · marked as can't print" : " · marked out of stock"}</small>{i.print && i.ok === 1 && <PrintLine t={i.print} shop />}</span>{i.ok === 1 && o.part.status !== "ready" && <Act kind="ghost sm" confirm={i.print ? "Cancel this print?" : "Out of stock?"} run={markUnavailable.bind(null, i.id)}>{i.print ? "Can't print" : "Not available"}</Act>}</div>)}
       <div className="jobfoot"><b>{rupees(o.part.subtotal)}</b><small>{o.slot}</small>{o.part.status === "new" && <><Act kind="ghost" confirm="Reject this order?" run={stepOrder.bind(null, o.part.id, "rejected")}>Reject</Act><Act run={stepOrder.bind(null, o.part.id, "accepted")}>Accept</Act></>}{o.part.status === "accepted" && <Act run={stepOrder.bind(null, o.part.id, "ready")}>Packed and ready</Act>}{o.part.status === "ready" && <small>Give this bag to the Runner</small>}</div></article>); };
   // A new shop sets itself up here. Orders show as well if a shop was hidden while some were open.
   const shop = shopStates(s.ref_id)[0], setup = !shop.listed && <Setup key={shop.left[0]?.key ?? "ready"} storeId={s.ref_id} steps={shop.steps} items={shop.items} sent={shop.waiting} note={shop.review_note} details={{ name: shop.name, owner: shop.owner ?? "", phone: shop.phone ?? "", address: shop.address ?? "" }} hours={{ opens: st.opens, closes: st.closes, off_days: st.off_days }} openFirst={shop.left[0]?.key ?? ""} />;
