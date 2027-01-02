@@ -6,7 +6,7 @@ import { markUnavailable, setPaused, stepOrder } from "@/lib/actions";
 import { LIVE_SLOT, RULES, rupees } from "@/lib/config";
 import { all, get } from "@/lib/db";
 import { PART } from "@/lib/labels";
-import { closesAt, day, feeState, paidUntil } from "@/lib/money";
+import { closesAt, day, feeOf } from "@/lib/money";
 import { partsOf } from "@/lib/orders";
 import { StoreSpot } from "@/components/SavedSpots";
 import HoursForm from "@/components/HoursForm";
@@ -18,7 +18,7 @@ import { mapConf } from "@/lib/services";
 import { needStaff } from "@/lib/session";
 type Row = { id: number; order_id: number; code: string; name: string; created_at: number; slot: string; ostatus: string };
 export default async function Page() {
-  const s = await needStaff("store"), st = get<Hours & { listed: number; paused: number; lat: number | null; lng: number | null; clat: number; clng: number }>("SELECT s.listed,s.opens,s.closes,s.off_days,s.paused,s.lat,s.lng,c.lat clat,c.lng clng FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=?", s.ref_id)!, fee = feeState(paidUntil(s.ref_id)), unpaid = fee.state === "closed" || fee.state === "never";
+  const s = await needStaff("store"), st = get<Hours & { listed: number; paused: number; lat: number | null; lng: number | null; clat: number; clng: number }>("SELECT s.listed,s.opens,s.closes,s.off_days,s.paused,s.lat,s.lng,c.lat clat,c.lng clng FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=?", s.ref_id)!, fee = feeOf(s.ref_id), unpaid = fee.state === "closed" || fee.state === "never" || fee.state === "waiting";
   // Stores see the shopper's first name only. Address and phone are for the Runner.
   const rows = all<Row>("SELECT x.id,x.order_id,o.code,o.name,o.created_at,o.slot,o.status ostatus FROM order_stores x JOIN orders o ON o.id=x.order_id WHERE x.store_id=? AND x.status IN('new','accepted','ready') AND o.status NOT IN('cancelled','delivered') ORDER BY o.id", s.ref_id);
   const orders = rows.map((r) => ({ ...r, part: partsOf(r.order_id, s.ref_id)[0] })), fresh = orders.filter((o) => o.part.status === "new").length;
@@ -33,6 +33,7 @@ export default async function Page() {
   return <><Refresh every={4000} />{setup}<div className="shead"><h1>Orders</h1><div className="deskbtns"><Alarm fresh={fresh} />{!unpaid && st.listed === 1 && <Act kind={st.paused ? "" : "ghost"} run={setPaused.bind(null, !st.paused)}>{st.paused ? "Open the store" : "Pause the store"}</Act>}</div></div>
     {st.listed === 1 && !unpaid && !st.paused && laterOf(st) && <p className="note">Your shop is outside its opening hours. {laterOf(st)}. Shoppers can order for then.</p>}
     {fee.state === "never" && <p className="note warn">Your shop opens after your first payment. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link>, and add your products while you wait.</p>}
+    {fee.state === "waiting" && st.listed === 1 && <p className="note good">Your shop is approved and paid. It opens when {shop.corner} opens, and your paid month starts that day.</p>}
     {fee.state === "closed" && <p className="note warn">Your shop is closed to new orders because the shop fee is unpaid. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)} to reopen</Link>. Finish any orders below as usual.</p>}
     {fee.state === "over" && <p className="note warn">Your shop fee has ended. <Link href="/store/earnings">Pay {rupees(RULES.storeFee)}</Link> before {day(closesAt(fee.ends!))} to keep taking orders.</p>}
     {fee.state === "soon" && <p className="note">Your shop fee ends on {day(fee.ends! - 1)}. <Link href="/store/earnings">Pay for the next month</Link></p>}

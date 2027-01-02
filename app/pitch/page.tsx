@@ -22,6 +22,6 @@ export default function Page() {
       <h2>When you are open</h2><div className="grid3"><Line l="Opens at" /><Line l="Closes at" /><Line l="Weekly off" /></div>
       <h2>Licence numbers <small>only the ones that apply to you</small></h2><div className="grid3"><Line l="GSTIN" /><Line l="FSSAI (food)" /><Line l="Drug licence (pharmacy)" /></div>
       <h2>Ready to go live</h2><div className="checks">{["Shop front photo taken", "Product sheet filled: name, size, MRP, price", "Photos of the top 20 products taken", "One person chosen to accept orders", "Store login tested on that person's phone", "Test order accepted, packed and collected"].map((t) => <span key={t}><i />{t}</span>)}</div>
-      <p className="note">This form is not a contract. First set up your shop, then pay the first month, then send your request in the app. Shoppers see your shop after your Corner Manager approves it. It closes to new orders if a later fee is over {RULES.feeGraceDays} days late. Don&apos;t write bank details, passwords or codes here.</p>
+      <p className="note">This form is not a contract. First set up your shop, then pay the first month, then send your request in the app. Shoppers see your shop after your Corner Manager approves it. Your paid month starts when your shop opens. It closes to new orders if a later fee is over {RULES.feeGraceDays} days late. Don&apos;t write bank details, passwords or codes here.</p>
       <div className="grid2 sign"><Line l="Owner signature" /><Line l="Corner Manager signature" /></div></section></div>;
 }

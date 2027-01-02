@@ -40,6 +40,7 @@ Go in quiet hours and avoid the evening rush.
 - Never promise a number of orders or earnings.
 - We promise daily payment, so pay every shop each day. One missed day costs more trust than any advert wins.
 - Tell every shop the order: details, hours, products, first ₹1,999, then Send request. Shoppers see it after you approve it in Admin. Add its products first, so it is ready to sell the same day.
+- Tell every shop: paying early costs no days. The month starts when you approve the shop and its Corner is open.
 - Tell every shop: if the monthly fee is more than 5 days late, it closes to new orders until it pays.
 - Record every payment the same minute. Cash without a receipt is the fastest way to lose trust.
 - Never ask for or write down a UPI PIN, OTP or bank password.

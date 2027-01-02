@@ -143,3 +143,27 @@ test("one account for each mobile number, with a real passcode", () => {
   assert.throws(() => mine({ phone: "9833333333", passcode: "9833333333" }), /can't contain/); assert.throws(() => mine({ phone: "9833333333", cornerId: 99 }), /where your shop is/);
   const a = mine({ phone: "9844444444" }); assert.notEqual(a, undefined); assert.equal(get("SELECT count(DISTINCT slug) n FROM stores WHERE name='My Shop'").n, 3);
 });
+test("the paid month starts only when the shop is approved and its Corner is open", () => {
+  const ready = (phone, corner) => { const id = get("SELECT ref_id r FROM staff WHERE id=?", mine({ phone, cornerId: corner })).r; run("UPDATE stores SET address='SCO 3, Market',opens=540,closes=1260 WHERE id=?", id); run("INSERT INTO products(store_id,cat,sub,name,unit,mrp,price,art,color,words) VALUES(?,'grocery','Test','Wait Tea','1 kg',90,80,'box','#000','')", id); return id; };
+  const fees = (id) => all("SELECT starts,ends FROM store_fees WHERE store_id=? AND voided_at IS NULL ORDER BY id", id).map((f) => [f.starts, f.ends]), span = (a, b) => [at(a + "T00:00"), at(b + "T00:00")], state = (id) => M.feeOf(id).state;
+  run("INSERT INTO corners VALUES(2,'b','B Corner','Town','[\"160022\"]','b',30.73,76.77,1000,'soon')"); run("INSERT INTO runners(corner_id,name) VALUES(2,'Ravi')");
+  // open Corner: paid on the 4th, approved on the 20th
+  const a = ready("9855555551", 1);
+  const paid = when("2027-01-04T12:00", () => { const f = M.recordFee(a, "cash", ""); assert.equal(state(a), "waiting"); SH.sendForApproval(a); return f; });
+  assert.deepEqual(fees(a), [[null, null]]); assert.match(M.covers(get("SELECT * FROM store_fees WHERE id=?", paid)), /day the shop opens/);
+  when("2027-01-20T15:00", () => { SH.approve(a); assert.equal(state(a), "ok"); assert.equal(D.storesIn(1).find((s) => s.id === a).paused, 0); });
+  assert.deepEqual(fees(a), [span("2027-01-20", "2027-02-20")]);
+  // hiding and approving again never restarts a month that has begun
+  when("2027-01-25T15:00", () => { SH.sendBack(a, "Fix the prices"); SH.sendForApproval(a); SH.approve(a); }); assert.deepEqual(fees(a), [span("2027-01-20", "2027-02-20")]);
+  // Corner not open yet: approval alone starts nothing, and two paid months run one after the other
+  const b = ready("9855555552", 2), c = ready("9855555553", 2);
+  assert.throws(() => SH.openCorner(2), /approved shop/);
+  when("2027-01-04T12:00", () => { M.openFeeOrder("fee_b", b, 1999); M.markFeePaid("fee_b", "pay_b"); M.recordFee(b, "cash", ""); M.recordFee(c, "cash", ""); SH.sendForApproval(b); SH.approve(b); });
+  assert.deepEqual(fees(b), [[null, null], [null, null]]); assert.match(shopStates(b)[0].state, /Opens with its Corner/);
+  when("2027-02-01T09:00", () => SH.openCorner(2));
+  assert.deepEqual(fees(b), [span("2027-02-01", "2027-03-01"), span("2027-03-01", "2027-04-01")]); assert.deepEqual(fees(c), [[null, null]]); // c is not approved
+  when("2027-02-05T09:00", () => SH.openCorner(2)); assert.deepEqual(fees(b)[0], span("2027-02-01", "2027-03-01"));
+  // a hidden shop whose fee ran out pays again: that month waits for approval too
+  when("2027-03-10T12:00", () => { SH.sendBack(a, "Shop is shut"); M.recordFee(a, "cash", ""); assert.equal(state(a), "waiting"); SH.sendForApproval(a); });
+  when("2027-03-15T12:00", () => SH.approve(a)); assert.deepEqual(fees(a)[1], span("2027-03-15", "2027-04-15"));
+});

@@ -88,15 +88,21 @@ export const takeCash = (runnerId: number, amount: number) => tx(() => {
 export const voidHandover = (id: number) => { if (!run("UPDATE handovers SET voided_at=? WHERE id=? AND voided_at IS NULL", Date.now(), id).changes) fail("Entry not found."); };
 
 /* ---------- what shops pay NextCorner ---------- */
-export type Fee = { id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number; ends: number; created_at: number; voided_at: number | null };
+export type Fee = { id: number; store_id: number; amount: number; method: "cash" | "online"; ref: string; starts: number | null; ends: number | null; created_at: number; voided_at: number | null };
 export const receiptNo = (id: number) => "NCR-" + String(id).padStart(4, "0");
 export const feesOf = (storeId: number) => all<Fee>("SELECT * FROM store_fees WHERE store_id=? ORDER BY id DESC LIMIT 12", storeId);
-export type FeeState = { state: "never" | "ok" | "soon" | "over" | "closed"; ends: number | null };
+/** The dates on a receipt. A month paid for before the shop opens has none yet. */
+export const covers = (f: Pick<Fee, "starts" | "ends">) => (f.starts && f.ends ? `${day(f.starts)} to ${day(f.ends - 1)}` : "One month from the day the shop opens");
+export type FeeState = { state: "never" | "waiting" | "ok" | "soon" | "over" | "closed"; ends: number | null };
 export const closesAt = (ends: number) => ends + RULES.feeGraceDays * 864e5;
-export function feeState(ends: number | null, now = Date.now()): FeeState {
-  return { ends, state: !ends ? "never" : closesAt(ends) <= now ? "closed" : ends <= now ? "over" : ends - now < 5 * 864e5 ? "soon" : "ok" };
+/** `held` is how many paid months have not started, because the shop is not open yet. */
+export function feeState(ends: number | null, now = Date.now(), held = 0): FeeState {
+  return { ends, state: held && (!ends || closesAt(ends) <= now) ? "waiting" : !ends ? "never" : closesAt(ends) <= now ? "closed" : ends <= now ? "over" : ends - now < 5 * 864e5 ? "soon" : "ok" };
 }
 export const paidUntil = (storeId: number) => get<{ e: number | null }>("SELECT max(ends) e FROM store_fees WHERE store_id=? AND voided_at IS NULL", storeId)!.e;
+/** SQL for the two facts feeState needs about a shop, given the column holding its ID. */
+export const feeSql = (id: string) => `(SELECT max(ends) FROM store_fees WHERE store_id=${id} AND voided_at IS NULL) ends,(SELECT count(*) FROM store_fees WHERE store_id=${id} AND voided_at IS NULL AND starts IS NULL) held`;
+export const feeOf = (storeId: number, now = Date.now()) => { const f = get<{ ends: number | null; held: number }>(`SELECT ${feeSql("?1")}`, storeId)!; return feeState(f.ends, now, f.held); };
 export function recordFee(storeId: number, method: string, ref: string, now = Date.now()) {
   if (method !== "cash" && method !== "online") fail("Choose cash or online.");
   if (method === "online" && ref.trim().length < 4) fail("Enter the payment reference number.");
@@ -105,10 +111,21 @@ export function recordFee(storeId: number, method: string, ref: string, now = Da
 function addFee(storeId: number, amount: number, method: string, ref: string, now = Date.now()) {
   if (!get("SELECT 1 x FROM stores WHERE id=?", storeId)) fail("Store not found.");
   if (method === "online" && get("SELECT 1 x FROM store_fees WHERE ref=? AND method='online' AND voided_at IS NULL", ref.trim())) fail("That reference number is already on another receipt.");
-  // Paying early, or within the five days the shop stays open, carries on from the old end date.
-  // Once the shop has closed, the new month starts today.
-  const end = paidUntil(storeId), starts = end && closesAt(end) > now ? end : dayStart(now);
-  return Number(run("INSERT INTO store_fees(store_id,amount,method,ref,starts,ends,created_at) VALUES(?,?,?,?,?,?,?)", storeId, amount, method, ref.trim().slice(0, 60), starts, addMonths(starts, RULES.storeFeeMonths), now).lastInsertRowid);
+  const id = Number(run("INSERT INTO store_fees(store_id,amount,method,ref,created_at) VALUES(?,?,?,?,?)", storeId, amount, method, ref.trim().slice(0, 60), now).lastInsertRowid);
+  startFees(storeId, now);
+  return id;
+}
+/** Puts dates on paid months. Call it when a payment arrives, a shop is approved or its Corner opens.
+    Paying early, or within the five days the shop stays open, carries on from the old end date.
+    Otherwise the month starts today, but only once the shop is approved and its Corner is open. */
+export function startFees(storeId: number, now = Date.now()) {
+  const open = !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND s.listed=1 AND c.status='live'", storeId);
+  for (const f of all<{ id: number }>("SELECT id FROM store_fees WHERE store_id=? AND starts IS NULL AND voided_at IS NULL ORDER BY id", storeId)) {
+    const end = paidUntil(storeId), running = end !== null && closesAt(end) > now;
+    if (!running && !open) return;
+    const starts = running ? end : dayStart(now);
+    run("UPDATE store_fees SET starts=?,ends=? WHERE id=?", starts, addMonths(starts, RULES.storeFeeMonths), f.id);
+  }
 }
 /** A shop's fee paid through Razorpay. Safe to call twice, like markOnline: one payment makes one receipt. */
 export const openFeeOrder = (rzpOrder: string, storeId: number, rupees: number) => run("INSERT INTO fee_orders(rzp_order,store_id,rupees,created_at) VALUES(?,?,?,?)", rzpOrder, storeId, rupees, Date.now());

@@ -12,7 +12,7 @@ import * as M from "./money";
 import { forget, joinAccount, phoneOf } from "./account";
 import { metres, spot } from "./geo";
 import { readHours } from "./hours";
-import { approve, createShop, freeName, sendBack, sendForApproval, slugify as slugText } from "./shops";
+import { approve, createShop, freeName, openCorner, sendBack, sendForApproval, slugify as slugText } from "./shops";
 import { pinIn, pinInfo, placeLine } from "./pins";
 import { TOKEN, tellProgress, tellRunners, tellShopper, tellStore } from "./push";
 import { newTracker, onTrip, saveSpot } from "./track";
@@ -277,8 +277,8 @@ export async function sendRequest(): Promise<Result> {
 /** Shoppers see a shop only after Admin approves it here. */
 export async function approveShop(storeId: number): Promise<Result> {
   await needStaff("admin");
-  const id = Number(storeId), r = await guard(() => approve(id));
-  if (r.ok) { after(() => tellStore(id, { title: "Your shop is approved", body: "Shoppers in your Corner can see it now.", url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
+  const id = Number(storeId), r = await guard(() => approve(id)), live = !!get("SELECT 1 x FROM stores s JOIN corners c ON c.id=s.corner_id WHERE s.id=? AND c.status='live'", id);
+  if (r.ok) { after(() => tellStore(id, { title: "Your shop is approved", body: live ? "Shoppers in your Corner can see it now." : "It opens to shoppers when your Corner opens.", url: "/store" })); refreshShop(); revalidatePath("/admin", "layout"); }
   return r;
 }
 /** Sends a request back, or hides a shop. Orders already placed finish as usual. */
@@ -378,9 +378,8 @@ export async function addCorner(f: { name: string; city: string; pin: string; la
 }
 export async function setCornerLive(id: number): Promise<Result> {
   await needStaff("admin");
-  const c = get<{ s: number; r: number }>("SELECT (SELECT count(*) FROM stores WHERE corner_id=?1 AND listed=1) s,(SELECT count(*) FROM runners WHERE corner_id=?1) r", Number(id))!;
-  if (!c.s || !c.r) return { ok: false, error: "A Corner needs at least one approved shop and one Runner before it opens." };
-  run("UPDATE corners SET status='live' WHERE id=?", Number(id)); revalidatePath("/admin/growth"); return { ok: true };
+  const r = await guard(() => openCorner(Number(id)));
+  if (r.ok) { revalidatePath("/admin", "layout"); revalidatePath("/store", "layout"); } return r;
 }
 
 /* ---------- map points, phones and accounts ---------- */
